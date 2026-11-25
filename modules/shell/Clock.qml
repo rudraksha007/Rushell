@@ -18,6 +18,7 @@ WlrLayershell {
 
     property int horizontalPadding: 24
     property int verticalPadding: 20
+    property bool editingLocation: false
 
     anchors {
         top: true
@@ -31,7 +32,7 @@ WlrLayershell {
 
     layer: WlrLayer.Bottom
     exclusiveZone: -1
-    keyboardFocus: WlrKeyboardFocus.None
+    keyboardFocus: editingLocation ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     namespace: "rushell-backdrop-clock"
     color: "transparent"
 
@@ -208,6 +209,117 @@ WlrLayershell {
 
                     Behavior on width {
                         NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+                    }
+                }
+            }
+
+            // 4. Weather row (click to set/clear manual location)
+            Item {
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                implicitHeight: weatherRow.implicitHeight
+                visible: !root.editingLocation
+
+                RowLayout {
+                    id: weatherRow
+                    anchors.fill: parent
+                    spacing: 8
+
+                    Text {
+                        text: Weather.icon
+                        color: root.dayColor
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 20
+                    }
+
+                    Text {
+                        text: Weather.loaded ? (Weather.tempC + "°C") : "--°C"
+                        color: root.timeColor
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 16
+                        font.weight: Font.Bold
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignRight
+                        elide: Text.ElideRight
+                        text: Weather.loaded
+                            ? (Weather.location.length > 0 ? (Weather.condition + " · " + Weather.location) : Weather.condition)
+                            : Weather.condition
+                        color: root.dateColor
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        locInput.text = Weather.manualLocation;
+                        root.editingLocation = true;
+                        locInput.forceActiveFocus();
+                    }
+                }
+            }
+
+            // Inline manual location editor
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 30
+                radius: 10
+                color: Qt.rgba(1, 1, 1, 0.08)
+                border.color: Theme.accent
+                border.width: 1
+                visible: root.editingLocation
+
+                RowLayout {
+                    anchors {
+                        fill: parent
+                        leftMargin: 10
+                        rightMargin: 8
+                    }
+                    spacing: 6
+
+                    TextInput {
+                        id: locInput
+                        Layout.fillWidth: true
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                        color: root.timeColor
+                        clip: true
+                        Keys.onReturnPressed: {
+                            Weather.setManualLocation(text);
+                            root.editingLocation = false;
+                        }
+                        Keys.onEnterPressed: {
+                            Weather.setManualLocation(text);
+                            root.editingLocation = false;
+                        }
+                        Keys.onEscapePressed: root.editingLocation = false
+
+                        Text {
+                            anchors.fill: parent
+                            verticalAlignment: Text.AlignVCenter
+                            text: "City (empty = auto)"
+                            font: locInput.font
+                            color: Theme.textMuted
+                            visible: locInput.text.length === 0
+                        }
+                    }
+
+                    Text {
+                        text: "✕"
+                        font.pixelSize: 11
+                        color: Theme.textMuted
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.editingLocation = false
+                        }
                     }
                 }
             }

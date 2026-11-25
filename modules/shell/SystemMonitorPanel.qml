@@ -327,8 +327,10 @@ Item {
                         left: parent.left
                         right: parent.right
                         bottom: parent.bottom
+                        margins: 1
                     }
-                    height: parent.height * sysmon.cpuPct
+                    height: Math.max(0, (parent.height - 2) * sysmon.cpuPct)
+                    radius: 13
                     color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
                     Behavior on height { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
                 }
@@ -379,8 +381,10 @@ Item {
                         left: parent.left
                         right: parent.right
                         bottom: parent.bottom
+                        margins: 1
                     }
-                    height: parent.height * sysmon.ramPct
+                    height: Math.max(0, (parent.height - 2) * sysmon.ramPct)
+                    radius: 13
                     color: Qt.rgba(Theme.secondary.r, Theme.secondary.g, Theme.secondary.b, 0.35)
                     Behavior on height { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
                 }
@@ -431,8 +435,10 @@ Item {
                         left: parent.left
                         right: parent.right
                         bottom: parent.bottom
+                        margins: 1
                     }
-                    height: parent.height * sysmon.gpuPct
+                    height: Math.max(0, (parent.height - 2) * sysmon.gpuPct)
+                    radius: 13
                     color: Qt.rgba(Theme.green.r, Theme.green.g, Theme.green.b, 0.35)
                     Behavior on height { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
                 }

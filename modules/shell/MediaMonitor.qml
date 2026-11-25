@@ -8,6 +8,7 @@ Item {
     id: media
 
     property var activePlayer: null
+    property bool focusMode: false
     readonly property bool hasPlayer: activePlayer !== null
     readonly property bool isPlaying: activePlayer !== null && activePlayer.playbackState === MprisPlaybackState.Playing
 
@@ -70,6 +71,13 @@ Item {
         }
     }
 
+    onFocusModeChanged: {
+        if (focusMode) {
+            audioLevel = 0.0;
+            bands = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        }
+    }
+
     Timer {
         interval: 400
         running: true
@@ -81,7 +89,7 @@ Item {
     // Real-time audio level + 16-band Goertzel spectrum via parec + Python stdlib
     Process {
         id: audioProc
-        running: media.isPlaying
+        running: media.isPlaying && !media.focusMode
         command: [
             "sh", "-c",
             "sink=$(pactl get-default-sink 2>/dev/null); " +

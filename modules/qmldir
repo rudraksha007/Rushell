@@ -1,2 +1,3 @@
 module qs.modules
 singleton Theme 1.0 Theme.qml
+singleton Weather 1.0 Weather.qml

@@ -21,7 +21,7 @@ Item {
         ? (UPower.displayDevice.state === UPowerDeviceState.Charging)
         : false
     readonly property bool isLowBattery: UPower.displayDevice && UPower.displayDevice.isPresent
-        ? (!isCharging && batteryPct <= 0.15)
+        ? (!isCharging && batteryPct < 0.20)
         : false
 
     readonly property var wifiDevice: {

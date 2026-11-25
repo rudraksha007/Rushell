@@ -18,6 +18,7 @@ PanelWindow {
 
     property var notificationServer: null
     property bool dndEnabled: false
+    property bool isRecording: false
     property bool actionCenterOpen: false
     readonly property int actionCenterWidth: 360
     property real rightEdgeWidth: actionCenterOpen ? (Theme.frameEdgeWidth + actionCenterWidth) : Theme.frameEdgeWidth
@@ -112,6 +113,7 @@ PanelWindow {
     }
 
     // Bottom-middle Media Monitor (thin edge bar when player exists + hover-expanding OSD)
+    property bool focusMode: false
     readonly property bool mediaActive: !osdOpen && shellMediaMonitor.hasPlayer
     readonly property bool mediaExpanded: mediaActive && (mediaBarHover.hovered || mediaPanelHover.hovered)
     readonly property int mediaW: 380
@@ -224,6 +226,7 @@ PanelWindow {
 
     MediaMonitor {
         id: shellMediaMonitor
+        focusMode: frameWindow.focusMode && !frameWindow.mediaExpanded
     }
 
     // Special workspace detection for subtle golden frame tint
@@ -242,6 +245,8 @@ PanelWindow {
     }
 
     signal toggleDnd()
+    signal toggleRecording()
+    signal syncRecording()
 
     Behavior on rightEdgeWidth {
         NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
@@ -330,7 +335,7 @@ PanelWindow {
         ShapePath {
             fillColor: "transparent"
             strokeColor: Qt.rgba(frameWindow.feedbackColor.r, frameWindow.feedbackColor.g, frameWindow.feedbackColor.b, 0.22 * frameWindow.feedbackIntensity)
-            strokeWidth: 12
+            strokeWidth: 10
             startX: 0; startY: 0
             PathLine { x: outerEdgeGlow.width; y: 0 }
             PathLine { x: outerEdgeGlow.width; y: outerEdgeGlow.height }
@@ -340,8 +345,8 @@ PanelWindow {
 
         ShapePath {
             fillColor: "transparent"
-            strokeColor: Qt.rgba(frameWindow.feedbackColor.r, frameWindow.feedbackColor.g, frameWindow.feedbackColor.b, 0.45 * frameWindow.feedbackIntensity)
-            strokeWidth: 5
+            strokeColor: Qt.rgba(frameWindow.feedbackColor.r, frameWindow.feedbackColor.g, frameWindow.feedbackColor.b, 0.48 * frameWindow.feedbackIntensity)
+            strokeWidth: 4
             startX: 0; startY: 0
             PathLine { x: outerEdgeGlow.width; y: 0 }
             PathLine { x: outerEdgeGlow.width; y: outerEdgeGlow.height }
@@ -351,7 +356,7 @@ PanelWindow {
 
         ShapePath {
             fillColor: "transparent"
-            strokeColor: Qt.rgba(frameWindow.feedbackColor.r, frameWindow.feedbackColor.g, frameWindow.feedbackColor.b, 0.90 * frameWindow.feedbackIntensity)
+            strokeColor: Qt.rgba(frameWindow.feedbackColor.r, frameWindow.feedbackColor.g, frameWindow.feedbackColor.b, 0.85 * frameWindow.feedbackIntensity)
             strokeWidth: 2
             startX: 0; startY: 0
             PathLine { x: outerEdgeGlow.width; y: 0 }
@@ -390,7 +395,9 @@ PanelWindow {
         readonly property real nRad: Math.min(14, Math.max(0, nH / 2))
 
         ShapePath {
-            fillColor: Theme.surface
+            fillColor: frameWindow.feedbackIntensity > 0.01
+                ? Qt.tint(Theme.surface, Qt.rgba(frameWindow.feedbackColor.r, frameWindow.feedbackColor.g, frameWindow.feedbackColor.b, 0.09 * frameWindow.feedbackIntensity))
+                : Theme.surface
             strokeColor: "transparent"
             strokeWidth: 0
             fillRule: ShapePath.OddEvenFill
@@ -709,10 +716,15 @@ PanelWindow {
         notificationServer: frameWindow.notificationServer
         camActive: privacyMonitor.camActive
         micActive: privacyMonitor.micActive
+        isRecording: frameWindow.isRecording
         onToggleActionCenter: {
             frameWindow.activeDropdown = "";
             frameWindow.actionCenterOpen = !frameWindow.actionCenterOpen;
+            if (frameWindow.actionCenterOpen) {
+                frameWindow.syncRecording();
+            }
         }
+        onToggleRecording: frameWindow.toggleRecording()
         onToggleWifi: {
             frameWindow.actionCenterOpen = false;
             frameWindow.toggleDropdown("wifi");
@@ -976,7 +988,7 @@ PanelWindow {
             anchors.centerIn: parent
             readonly property real maxLen: frameWindow.width / 2
             readonly property real minLen: 84
-            width: minLen + (maxLen - minLen) * shellMediaMonitor.audioLevel
+            width: frameWindow.focusMode ? minLen : (minLen + (maxLen - minLen) * shellMediaMonitor.audioLevel)
             height: Math.max(4, Theme.frameEdgeWidth - 4)
             radius: height / 2
             color: Theme.accent
@@ -1139,7 +1151,11 @@ PanelWindow {
             opacity: frameWindow.actionCenterOpen ? 1.0 : 0.0
             notificationServer: frameWindow.notificationServer
             dndEnabled: frameWindow.dndEnabled
+            focusMode: frameWindow.focusMode
+            isRecording: frameWindow.isRecording
             onToggleDnd: frameWindow.toggleDnd()
+            onToggleFocusMode: frameWindow.focusMode = !frameWindow.focusMode
+            onToggleRecording: frameWindow.toggleRecording()
             onCloseRequested: frameWindow.actionCenterOpen = false
 
             Behavior on opacity {

@@ -13,9 +13,13 @@ Item {
     property var notificationServer: null
     property bool dndEnabled: false
     property bool turboEnabled: false
+    property bool focusMode: false
+    property bool isRecording: false
 
     signal closeRequested()
     signal toggleDnd()
+    signal toggleFocusMode()
+    signal toggleRecording()
 
     // Read current hp-wmi pwm1_enable status (0 = Turbo/Full speed, 2 = Auto)
     Process {
@@ -52,10 +56,23 @@ Item {
         running: actionCenter.visible
         repeat: true
         triggeredOnStart: true
-        onTriggered: turboStatusProc.running = true
+        onTriggered: {
+            turboStatusProc.running = true;
+        }
     }
 
-    Component.onCompleted: turboStatusProc.running = true
+    // Take frozen region screenshot via hyprshot into ~/Pictures/Screenshots
+    Process {
+        id: screenshotProc
+        command: [
+            "sh", "-c",
+            "sleep 0.2; mkdir -p \"$HOME/Pictures/Screenshots\" && hyprshot -m region -z -o \"$HOME/Pictures/Screenshots\""
+        ]
+    }
+
+    Component.onCompleted: {
+        turboStatusProc.running = true;
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -375,15 +392,18 @@ Item {
                     }
                 }
 
-                // c. Coming Soon
+                // c. Focus Mode (hide bottom music visualization)
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 64
                     radius: Theme.cornerRadius
-                    color: Theme.bgElevated
-                    border.color: Theme.outlineVariant
+                    color: actionCenter.focusMode
+                           ? Theme.accent
+                           : (focusMouse.containsMouse ? Theme.bgHover : Theme.bgElevated)
+                    border.color: actionCenter.focusMode ? Theme.accent : Theme.outlineVariant
                     border.width: 1
-                    opacity: 0.55
+
+                    Behavior on color { ColorAnimation { duration: 150 } }
 
                     ColumnLayout {
                         anchors.centerIn: parent
@@ -391,19 +411,123 @@ Item {
 
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: "󰒓"
+                            text: actionCenter.focusMode ? "󰈉" : "󰈈"
                             font.family: Theme.fontFamily
                             font.pixelSize: 18
-                            color: Theme.textSecondary
+                            color: actionCenter.focusMode ? Theme.bgBase : Theme.textPrimary
                         }
 
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: "Soon"
+                            text: "Focus"
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Font.Medium
-                            color: Theme.textSecondary
+                            color: actionCenter.focusMode ? Theme.bgBase : Theme.textPrimary
+                        }
+                    }
+
+                    MouseArea {
+                        id: focusMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: actionCenter.toggleFocusMode()
+                    }
+                }
+
+                // d. Screen Record (gpu-screen-recorder -> ~/Videos/Recordings)
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 64
+                    radius: Theme.cornerRadius
+                    color: actionCenter.isRecording
+                           ? Theme.red
+                           : (recordMouse.containsMouse ? Theme.bgHover : Theme.bgElevated)
+                    border.color: actionCenter.isRecording ? Theme.red : Theme.outlineVariant
+                    border.width: 1
+
+                    Behavior on color { ColorAnimation { duration: 150 } }
+
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: actionCenter.isRecording ? "󰑊" : "󰻃"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 18
+                            color: actionCenter.isRecording ? Theme.bgBase : Theme.textPrimary
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: actionCenter.isRecording ? "Stop Rec" : "Record"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Medium
+                            color: actionCenter.isRecording ? Theme.bgBase : Theme.textPrimary
+                        }
+                    }
+
+                    MouseArea {
+                        id: recordMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (!actionCenter.isRecording) {
+                                actionCenter.closeRequested();
+                            }
+                            actionCenter.toggleRecording();
+                        }
+                    }
+                }
+
+                // e. Screenshot (hyprshot -z -> ~/Pictures/Screenshots)
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 64
+                    radius: Theme.cornerRadius
+                    color: shotMouse.containsMouse ? Theme.bgHover : Theme.bgElevated
+                    border.color: Theme.outlineVariant
+                    border.width: 1
+
+                    Behavior on color { ColorAnimation { duration: 150 } }
+
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "󰄀"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 18
+                            color: Theme.textPrimary
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "Screenshot"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Medium
+                            color: Theme.textPrimary
+                        }
+                    }
+
+                    MouseArea {
+                        id: shotMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            actionCenter.closeRequested();
+                            if (!screenshotProc.running) {
+                                screenshotProc.running = true;
+                            }
                         }
                     }
                 }

@@ -7,12 +7,56 @@ import Quickshell.Services.Notifications
 import "modules"
 import "modules/shell"
 import "modules/shell/launcher"
+import "modules/lockscreen"
 import "modules/wallpaper"
 
 ShellRoot {
     id: root
 
     property bool dndEnabled: false
+    property bool isRecording: false
+
+    function toggleRecording(): void {
+        if (isRecording || recorderProc.running) {
+            if (!recorderStopProc.running) {
+                recorderStopProc.running = true;
+            }
+        } else {
+            isRecording = true;
+            recorderProc.running = true;
+        }
+    }
+
+    Process {
+        id: recorderProc
+        command: [
+            "sh", "-c",
+            "mkdir -p \"$HOME/Videos/Recordings\" && exec gpu-screen-recorder -w screen -f 60 -a default_output -o \"$HOME/Videos/Recordings/rec_$(date +%Y%m%d_%H%M%S).mp4\""
+        ]
+        onExited: (exitCode, exitStatus) => {
+            root.isRecording = false;
+        }
+    }
+
+    Process {
+        id: recorderStopProc
+        command: ["sh", "-c", "pkill -INT -f '[g]pu-screen-recorder'"]
+        onExited: (exitCode, exitStatus) => {
+            recorderSyncProc.running = true;
+        }
+    }
+
+    Process {
+        id: recorderSyncProc
+        command: ["sh", "-c", "pgrep -f '[g]pu-screen-recorder' >/dev/null 2>&1 && echo 1 || echo 0"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.isRecording = (text.trim() === "1") || recorderProc.running;
+            }
+        }
+    }
+
+    Component.onCompleted: recorderSyncProc.running = true
 
     // Central desktop notification server instance
     NotificationServer {
@@ -54,13 +98,51 @@ ShellRoot {
         id: appLauncher
     }
 
+    // Wayland session Lock Screen
+    LockScreen {
+        id: lockScreen
+        onLockedChanged: {
+            if (locked) {
+                appLauncher.closeLauncher();
+                wallpaperPicker.closePicker();
+            }
+        }
+    }
+
+    // Hyprland Global Shortcut for Lock Screen
+    // qmllint disable unresolved-type
+    GlobalShortcut {
+        name: "lock-screen"
+        description: "Lock screen"
+        onPressed: {
+            lockScreen.lock()
+        }
+    }
+
+    // IPC Handler for Lock Screen (`quickshell ipc call lockscreen lock|unlock|toggle`)
+    IpcHandler {
+        target: "lockscreen"
+
+        function lock(): void {
+            lockScreen.lock()
+        }
+
+        function unlock(): void {
+            lockScreen.unlock()
+        }
+
+        function toggle(): void {
+            lockScreen.toggle()
+        }
+    }
+
     // Hyprland Global Shortcut for App Launcher
     // qmllint disable unresolved-type
     GlobalShortcut {
         name: "app-launcher"
         description: "Open app launcher"
         onPressed: {
-            appLauncher.toggle()
+            if (!lockScreen.locked) appLauncher.toggle()
         }
     }
 
@@ -69,11 +151,11 @@ ShellRoot {
         target: "launcher"
 
         function toggle(): void {
-            appLauncher.toggle()
+            if (!lockScreen.locked) appLauncher.toggle()
         }
 
         function open(): void {
-            appLauncher.openLauncher()
+            if (!lockScreen.locked) appLauncher.openLauncher()
         }
 
         function close(): void {
@@ -91,7 +173,7 @@ ShellRoot {
         name: "wallpaper-picker"
         description: "Open wallpaper picker"
         onPressed: {
-            wallpaperPicker.toggle()
+            if (!lockScreen.locked) wallpaperPicker.toggle()
         }
     }
 
@@ -100,7 +182,7 @@ ShellRoot {
         target: "wallpaper"
 
         function toggle(): void {
-            wallpaperPicker.toggle()
+            if (!lockScreen.locked) wallpaperPicker.toggle()
         }
     }
 
@@ -117,6 +199,38 @@ ShellRoot {
         }
     }
 
+    // IPC Handler for manual weather location (`quickshell ipc call weather setLocation <city>`)
+    IpcHandler {
+        target: "weather"
+
+        function setLocation(location: string): void {
+            Weather.setManualLocation(location)
+        }
+
+        function clearLocation(): void {
+            Weather.setManualLocation("")
+        }
+    }
+
+    // IPC Handler to allow external scripts (e.g. capture.sh) to sync or toggle recording state
+    IpcHandler {
+        target: "recorder"
+
+        function toggle(): void {
+            root.toggleRecording()
+        }
+
+        function setRecording(active: bool): void {
+            root.isRecording = active
+        }
+
+        function sync(): void {
+            if (!recorderSyncProc.running) {
+                recorderSyncProc.running = true
+            }
+        }
+    }
+
     // Main Shell Frame per screen (hollow rounded-inner frame + embedded top bar + embedded Action Center)
     Variants {
         model: Quickshell.screens
@@ -128,7 +242,10 @@ ShellRoot {
                 screen: shellFrame.modelData
                 notificationServer: notifServer
                 dndEnabled: root.dndEnabled
+                isRecording: root.isRecording
                 onToggleDnd: root.dndEnabled = !root.dndEnabled
+                onToggleRecording: root.toggleRecording()
+                onSyncRecording: if (!recorderSyncProc.running) recorderSyncProc.running = true
             }
         }
     }
