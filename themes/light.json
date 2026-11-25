@@ -1,0 +1,54 @@
+{
+  "name": "Material Light",
+  "mode": "light",
+  "colors": {
+    "surface": "#FEF7FF",
+    "surfaceDim": "#DED8E1",
+    "surfaceContainer": "#F3EDF7",
+    "surfaceContainerHigh": "#ECE6F0",
+    "surfaceContainerHighest": "#E6E0E9",
+    "onSurface": "#1D1B20",
+    "onSurfaceVariant": "#49454F",
+    "outline": "#79747E",
+    "outlineVariant": "#CAC4D0",
+    "primary": "#6750A4",
+    "onPrimary": "#FFFFFF",
+    "secondary": "#625B71",
+    "tertiary": "#7D5260",
+    "error": "#B3261E",
+    "success": "#2E7D32",
+    "warning": "#ED6C02",
+
+    "bgBase": "#FEF7FF",
+    "bgSurface": "#E6FEF7FF",
+    "bgSurfaceOpaque": "#F2F3EDF7",
+    "bgElevated": "#ECE6F0",
+    "bgHover": "#E6E0E9",
+
+    "accent": "#6750A4",
+    "green": "#2E7D32",
+    "red": "#B3261E",
+    "yellow": "#ED6C02",
+
+    "textPrimary": "#1D1B20",
+    "textSecondary": "#49454F",
+    "textMuted": "#79747E",
+
+    "glassSurface": "#99FEF7FF",
+    "glassBorder": "#33000000"
+  },
+  "metrics": {
+    "barHeight": 38,
+    "cornerRadius": 12,
+    "frameEdgeWidth": 10,
+    "frameRadius": 18,
+    "padding": 8,
+    "spacing": 8
+  },
+  "typography": {
+    "fontFamily": "Sans, system-ui, Roboto, Noto Sans",
+    "fontSizeNormal": 12,
+    "fontSizeSmall": 11,
+    "fontSizeTitle": 13
+  }
+}

@@ -1,0 +1,3 @@
+module modules.wallpaper
+Wallpaper 1.0 Wallpaper.qml
+WallpaperPicker 1.0 WallpaperPicker.qml

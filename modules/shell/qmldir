@@ -1,0 +1,11 @@
+module modules.shell
+BluetoothPanel 1.0 BluetoothPanel.qml
+Clock 1.0 Clock.qml
+ShellAlertMonitor 1.0 ShellAlertMonitor.qml
+ShellFrame 1.0 ShellFrame.qml
+SystemMonitorPanel 1.0 SystemMonitorPanel.qml
+WifiPanel 1.0 WifiPanel.qml
+PrivacyMonitor 1.0 PrivacyMonitor.qml
+PrivacyPanel 1.0 PrivacyPanel.qml
+MediaMonitor 1.0 MediaMonitor.qml
+MediaPanel 1.0 MediaPanel.qml

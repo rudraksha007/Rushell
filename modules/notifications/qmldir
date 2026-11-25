@@ -1,0 +1,4 @@
+module modules.notifications
+ActionCenter 1.0 ActionCenter.qml
+NotificationButton 1.0 NotificationButton.qml
+NotificationPopup 1.0 NotificationPopup.qml
