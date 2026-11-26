@@ -1,0 +1,4 @@
+module modules.screentime
+singleton ScreenTimeService 1.0 ScreenTimeService.qml
+ScreenTimePanel 1.0 ScreenTimePanel.qml
+ScreenTimeDashboard 1.0 ScreenTimeDashboard.qml

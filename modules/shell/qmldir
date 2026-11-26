@@ -9,3 +9,4 @@ PrivacyMonitor 1.0 PrivacyMonitor.qml
 PrivacyPanel 1.0 PrivacyPanel.qml
 MediaMonitor 1.0 MediaMonitor.qml
 MediaPanel 1.0 MediaPanel.qml
+PowerDialog 1.0 PowerDialog.qml

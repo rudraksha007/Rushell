@@ -3,18 +3,107 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Services.Mpris
 import Quickshell.Services.Notifications
+import Quickshell.Wayland
 import "modules"
 import "modules/shell"
 import "modules/shell/launcher"
 import "modules/lockscreen"
 import "modules/wallpaper"
+import "modules/screentime"
 
 ShellRoot {
     id: root
 
     property bool dndEnabled: false
     property bool isRecording: false
+    property bool manualKeepAwake: false
+    property bool mprisVideoPlaying: false
+    property bool sinkVideoPlaying: false
+    readonly property bool autoKeepAwake: mprisVideoPlaying || sinkVideoPlaying
+    readonly property bool keepAwake: manualKeepAwake || autoKeepAwake
+    property real idleLockTimeout: 300 // Lock session after 5 minutes (300s) of inactivity
+
+    function isAudioOnlyPlayer(player): bool {
+        if (!player) return false;
+        let info = ((player.identity || "") + " " + (player.desktopEntry || "") + " " + (player.dbusName || "")).toLowerCase();
+        const audioOnly = [
+            "spotify", "ncspot", "cmus", "mpd", "rhythmbox", "lollypop",
+            "elisa", "amberol", "audacious", "clementine", "strawberry",
+            "deadbeef", "musikcube", "feishin", "tidal"
+        ];
+        for (let i = 0; i < audioOnly.length; i++) {
+            if (info.indexOf(audioOnly[i]) !== -1) return true;
+        }
+        return false;
+    }
+
+    function updateMediaKeepAwake(): void {
+        let playing = false;
+        if (Mpris.players && Mpris.players.values) {
+            let list = Mpris.players.values;
+            for (let i = 0; i < list.length; i++) {
+                let p = list[i];
+                if (p && p.playbackState === MprisPlaybackState.Playing && !isAudioOnlyPlayer(p)) {
+                    playing = true;
+                    break;
+                }
+            }
+        }
+        mprisVideoPlaying = playing;
+        if (playing) {
+            sinkVideoPlaying = false;
+        }
+    }
+
+    function hasActiveVideoSinkInput(rawText): bool {
+        if (!rawText) return false;
+        let blocks = rawText.split(/Sink Input #\d+/);
+        const videoApps = [
+            "mpv", "vlc", "celluloid", "haruna", "totem", "clapper", "showtime",
+            "smplayer", "kodi", "stremio", "freetube", "ffplay", "jellyfin",
+            "firefox", "zen", "chromium", "chrome", "brave", "vivaldi", "edge",
+            "opera", "librewolf", "floorp", "waterfox", "thorium", "helium", "qutebrowser"
+        ];
+        for (let i = 0; i < blocks.length; i++) {
+            let blk = blocks[i];
+            if (!/Corked:\s*no/i.test(blk)) continue;
+            let lower = blk.toLowerCase();
+            for (let j = 0; j < videoApps.length; j++) {
+                if (lower.indexOf(videoApps[j]) !== -1) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    Process {
+        id: sinkVideoProc
+        command: ["sh", "-c", "LC_ALL=C pactl list sink-inputs 2>/dev/null || true"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                root.sinkVideoPlaying = root.hasActiveVideoSinkInput(text);
+            }
+        }
+    }
+
+    Timer {
+        id: mediaKeepAwakeTimer
+        interval: 2000
+        repeat: true
+        running: !lockScreen.locked
+        triggeredOnStart: true
+        property int tickCount: 0
+        onTriggered: {
+            root.updateMediaKeepAwake();
+            tickCount = (tickCount + 1) % 2;
+            if (tickCount === 0 && !root.manualKeepAwake && !root.mprisVideoPlaying && !sinkVideoProc.running) {
+                sinkVideoProc.running = true;
+            }
+        }
+    }
 
     function toggleRecording(): void {
         if (isRecording || recorderProc.running) {
@@ -98,13 +187,39 @@ ShellRoot {
         id: appLauncher
     }
 
+    // Full-screen dimmed + blurred Power Dialog
+    PowerDialog {
+        id: powerDialog
+    }
+
+    // Full-screen Screen Time Dashboard (lazy-loaded 7 days at a time)
+    ScreenTimeDashboard {
+        id: screenTimeDashboard
+    }
+
     // Wayland session Lock Screen
     LockScreen {
         id: lockScreen
         onLockedChanged: {
+            ScreenTimeService.setLocked(locked);
             if (locked) {
                 appLauncher.closeLauncher();
                 wallpaperPicker.closePicker();
+                powerDialog.close();
+                screenTimeDashboard.close();
+            }
+        }
+    }
+
+    // Wayland IdleMonitor (ext-idle-notify-v1) — locks session on inactivity unless Keep Awake or video is active
+    IdleMonitor {
+        id: idleMonitor
+        enabled: !lockScreen.locked && !root.keepAwake
+        timeout: root.idleLockTimeout
+        respectInhibitors: true
+        onIsIdleChanged: {
+            if (idleMonitor.isIdle && !lockScreen.locked && !root.keepAwake) {
+                lockScreen.lock();
             }
         }
     }
@@ -231,6 +346,57 @@ ShellRoot {
         }
     }
 
+    // IPC Handler for power dialog (`quickshell ipc call power open|close|toggle`)
+    IpcHandler {
+        target: "power"
+
+        function toggle(): void {
+            if (!lockScreen.locked) powerDialog.toggle()
+        }
+
+        function open(): void {
+            if (!lockScreen.locked) powerDialog.open()
+        }
+
+        function close(): void {
+            powerDialog.close()
+        }
+    }
+
+    // IPC Handler for screen time dashboard (`quickshell ipc call screentime open|close|toggle`)
+    IpcHandler {
+        target: "screentime"
+
+        function toggle(): void {
+            if (!lockScreen.locked) screenTimeDashboard.toggle()
+        }
+
+        function open(): void {
+            if (!lockScreen.locked) screenTimeDashboard.open()
+        }
+
+        function close(): void {
+            screenTimeDashboard.close()
+        }
+    }
+
+    // IPC Handler for keep-awake (`quickshell ipc call keepawake toggle|enable|disable`)
+    IpcHandler {
+        target: "keepawake"
+
+        function toggle(): void {
+            root.manualKeepAwake = !root.manualKeepAwake
+        }
+
+        function enable(): void {
+            root.manualKeepAwake = true
+        }
+
+        function disable(): void {
+            root.manualKeepAwake = false
+        }
+    }
+
     // Main Shell Frame per screen (hollow rounded-inner frame + embedded top bar + embedded Action Center)
     Variants {
         model: Quickshell.screens
@@ -243,9 +409,15 @@ ShellRoot {
                 notificationServer: notifServer
                 dndEnabled: root.dndEnabled
                 isRecording: root.isRecording
+                keepAwake: root.keepAwake
+                manualKeepAwake: root.manualKeepAwake
+                autoKeepAwake: root.autoKeepAwake
                 onToggleDnd: root.dndEnabled = !root.dndEnabled
                 onToggleRecording: root.toggleRecording()
+                onToggleKeepAwake: root.manualKeepAwake = !root.manualKeepAwake
                 onSyncRecording: if (!recorderSyncProc.running) recorderSyncProc.running = true
+                onTogglePower: if (!lockScreen.locked) powerDialog.toggle()
+                onOpenScreenTimeDashboard: if (!lockScreen.locked) screenTimeDashboard.open()
             }
         }
     }

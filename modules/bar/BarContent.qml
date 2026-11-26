@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import "."
 import ".."
 import "../notifications"
+import "../screentime"
 
 // Futuristic macOS-inspired top bar embedded in ShellFrame's top edge
 Item {
@@ -18,14 +19,52 @@ Item {
     signal toggleSysmon()
     signal togglePrivacy()
     signal toggleRecording()
+    signal togglePower()
+    signal toggleScreenTime()
 
     implicitHeight: Theme.barHeight
 
-    // 1. LEFT: Workspaces frosted pill
+    // 1. FAR LEFT: Power button pill
     Rectangle {
+        id: powerPocket
         anchors {
             left: parent.left
             leftMargin: 10
+            verticalCenter: parent.verticalCenter
+        }
+        implicitWidth: 32
+        implicitHeight: 32
+        radius: 16
+        color: powerMouse.containsMouse ? Qt.rgba(0.97, 0.44, 0.44, 0.22) : Qt.rgba(1, 1, 1, 0.05)
+        border.color: powerMouse.containsMouse ? "#F87171" : Qt.rgba(1, 1, 1, 0.09)
+        border.width: 1
+
+        Behavior on color { ColorAnimation { duration: 150 } }
+        Behavior on border.color { ColorAnimation { duration: 150 } }
+
+        Text {
+            anchors.centerIn: parent
+            text: "󰐥"
+            font.family: Theme.fontFamily
+            font.pixelSize: 16
+            color: powerMouse.containsMouse ? "#F87171" : Theme.textPrimary
+            Behavior on color { ColorAnimation { duration: 150 } }
+        }
+
+        MouseArea {
+            id: powerMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: barContent.togglePower()
+        }
+    }
+
+    // 2. LEFT: Workspaces frosted pill
+    Rectangle {
+        anchors {
+            left: powerPocket.right
+            leftMargin: 8
             verticalCenter: parent.verticalCenter
         }
         implicitWidth: wsRow.implicitWidth + 18
@@ -117,7 +156,7 @@ Item {
         readonly property bool anyActive: barContent.camActive || barContent.micActive
         readonly property color activeGreen: "#4ADE80"
         anchors {
-            right: rightControlPill.left
+            right: screenTimePocket.left
             rightMargin: 8
             verticalCenter: parent.verticalCenter
         }
@@ -169,6 +208,54 @@ Item {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: barContent.togglePrivacy()
+        }
+    }
+
+    // 3b. RIGHT-INNER: Screen Time pill (shows today's screen time + toggles Screen Time panel)
+    Rectangle {
+        id: screenTimePocket
+        anchors {
+            right: rightControlPill.left
+            rightMargin: 8
+            verticalCenter: parent.verticalCenter
+        }
+        implicitWidth: screenTimeRow.implicitWidth + 18
+        implicitHeight: 32
+        radius: 16
+        color: screenTimeMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.05)
+        border.color: screenTimeMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.09)
+        border.width: 1
+
+        Behavior on color { ColorAnimation { duration: 150 } }
+        Behavior on border.color { ColorAnimation { duration: 150 } }
+
+        RowLayout {
+            id: screenTimeRow
+            anchors.centerIn: parent
+            spacing: 6
+
+            Text {
+                text: "󰔟"
+                font.family: Theme.fontFamily
+                font.pixelSize: 15
+                color: Theme.accent
+            }
+
+            Text {
+                text: ScreenTimeService.formattedToday
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSmall
+                font.weight: Font.Medium
+                color: Theme.textPrimary
+            }
+        }
+
+        MouseArea {
+            id: screenTimeMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: barContent.toggleScreenTime()
         }
     }
 
@@ -227,8 +314,8 @@ Item {
             }
 
             Rectangle {
-                width: 1
-                height: 14
+                implicitWidth: 1
+                implicitHeight: 14
                 color: Qt.rgba(1, 1, 1, 0.12)
             }
 

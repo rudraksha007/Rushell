@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import "../.."
@@ -15,6 +16,8 @@ WlrLayershell {
     property string searchQuery: ""
     property var allApps: []
     property var filteredApps: []
+    property var recentApps: []
+    readonly property string recentFilePath: (Quickshell.env("XDG_STATE_HOME") || ((Quickshell.env("HOME") || "") + "/.local/state")) + "/rushell/recent_apps.json"
 
     anchors {
         top: true
@@ -53,6 +56,63 @@ WlrLayershell {
         launcherWindow.visible = false;
     }
 
+    function appKey(app) {
+        if (!app) return "";
+        return app.id || app.name || "";
+    }
+
+    function loadRecentApps(rawText) {
+        if (!rawText || rawText.trim().length === 0) return;
+        try {
+            let parsed = JSON.parse(rawText);
+            if (Array.isArray(parsed)) {
+                launcherWindow.recentApps = parsed.filter(item => typeof item === "string" && item.length > 0);
+                launcherWindow.sortApps();
+            }
+        } catch (e) {
+            console.warn("Failed to parse recent apps JSON:", e);
+        }
+    }
+
+    function recordRecentApp(app) {
+        let key = appKey(app);
+        if (!key) return;
+        let updated = [key];
+        for (let i = 0; i < launcherWindow.recentApps.length; i++) {
+            if (launcherWindow.recentApps[i] !== key) {
+                updated.push(launcherWindow.recentApps[i]);
+            }
+            if (updated.length >= 50) break;
+        }
+        launcherWindow.recentApps = updated;
+        launcherWindow.sortApps();
+        saveRecentProc.payload = JSON.stringify(updated);
+        if (saveRecentProc.running) {
+            saveRecentProc.running = false;
+        }
+        saveRecentProc.running = true;
+    }
+
+    function sortApps() {
+        let rank = {};
+        for (let i = 0; i < launcherWindow.recentApps.length; i++) {
+            rank[launcherWindow.recentApps[i]] = i;
+        }
+        let entries = launcherWindow.allApps.slice();
+        entries.sort((a, b) => {
+            let ka = appKey(a);
+            let kb = appKey(b);
+            let ra = (rank[ka] !== undefined) ? rank[ka] : -1;
+            let rb = (rank[kb] !== undefined) ? rank[kb] : -1;
+            if (ra !== -1 && rb !== -1) return ra - rb;
+            if (ra !== -1) return -1;
+            if (rb !== -1) return 1;
+            return a.name.localeCompare(b.name);
+        });
+        launcherWindow.allApps = entries;
+        updateFilter();
+    }
+
     function refreshApps() {
         let entries = [];
         if (DesktopEntries && DesktopEntries.applications && DesktopEntries.applications.values) {
@@ -64,9 +124,8 @@ WlrLayershell {
                 }
             }
         }
-        entries.sort((a, b) => a.name.localeCompare(b.name));
         launcherWindow.allApps = entries;
-        updateFilter();
+        launcherWindow.sortApps();
     }
 
     function updateFilter() {
@@ -92,10 +151,28 @@ WlrLayershell {
         if (appGrid.currentIndex >= 0 && appGrid.currentIndex < launcherWindow.filteredApps.length) {
             let app = launcherWindow.filteredApps[appGrid.currentIndex];
             if (app) {
+                launcherWindow.recordRecentApp(app);
                 app.execute();
             }
             launcherWindow.closeLauncher();
         }
+    }
+
+    FileView {
+        id: recentAppsFile
+        path: launcherWindow.recentFilePath
+        blockLoading: true
+        onLoaded: launcherWindow.loadRecentApps(text())
+    }
+
+    Process {
+        id: saveRecentProc
+        property string payload: "[]"
+        command: [
+            "sh", "-c",
+            "mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1\"",
+            "sh", launcherWindow.recentFilePath, saveRecentProc.payload
+        ]
     }
 
     // Track changes to DesktopEntries on launch and live
@@ -107,6 +184,7 @@ WlrLayershell {
     }
 
     Component.onCompleted: {
+        launcherWindow.loadRecentApps(recentAppsFile.text());
         launcherWindow.refreshApps();
     }
 

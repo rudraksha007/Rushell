@@ -10,6 +10,7 @@ import Quickshell.Widgets
 import ".."
 import "../bar"
 import "../notifications"
+import "../screentime"
 
 // Main screen-edge hollow frame with embedded top bar and expandable right edge
 // qmllint disable uncreatable-type
@@ -19,6 +20,9 @@ PanelWindow {
     property var notificationServer: null
     property bool dndEnabled: false
     property bool isRecording: false
+    property bool keepAwake: false
+    property bool manualKeepAwake: false
+    property bool autoKeepAwake: false
     property bool actionCenterOpen: false
     readonly property int actionCenterWidth: 360
     property real rightEdgeWidth: actionCenterOpen ? (Theme.frameEdgeWidth + actionCenterWidth) : Theme.frameEdgeWidth
@@ -28,8 +32,8 @@ PanelWindow {
     property bool notifToastOpen: false
     property var currentNotification: null
 
-    readonly property int topRightW: activeDropdown === "sysmon" ? 380 : (activeDropdown === "privacy" ? 300 : (activeDropdown !== "" ? 340 : 360))
-    property real topRightH: activeDropdown === "sysmon" ? sysmonPanel.desiredHeight : (activeDropdown === "privacy" ? privacyPanel.desiredHeight : (activeDropdown !== "" ? 360 : (notifToastOpen ? 88 : 0)))
+    readonly property int topRightW: activeDropdown === "sysmon" ? 380 : (activeDropdown === "privacy" ? 300 : (activeDropdown === "screentime" ? 360 : (activeDropdown !== "" ? 340 : 360)))
+    property real topRightH: activeDropdown === "sysmon" ? sysmonPanel.desiredHeight : (activeDropdown === "privacy" ? privacyPanel.desiredHeight : (activeDropdown === "screentime" ? screenTimePanel.desiredHeight : (activeDropdown !== "" ? 360 : (notifToastOpen ? 88 : 0))))
 
     function toggleDropdown(name) {
         if (activeDropdown === name) {
@@ -247,6 +251,15 @@ PanelWindow {
     signal toggleDnd()
     signal toggleRecording()
     signal syncRecording()
+    signal togglePower()
+    signal toggleKeepAwake()
+    signal openScreenTimeDashboard()
+
+    // Wayland idle inhibitor (idle-inhibit-unstable-v1) active during Keep Awake or video playback
+    IdleInhibitor {
+        window: frameWindow
+        enabled: frameWindow.keepAwake
+    }
 
     Behavior on rightEdgeWidth {
         NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
@@ -741,6 +754,16 @@ PanelWindow {
             frameWindow.actionCenterOpen = false;
             frameWindow.toggleDropdown("privacy");
         }
+        onTogglePower: {
+            frameWindow.actionCenterOpen = false;
+            frameWindow.activeDropdown = "";
+            frameWindow.togglePower();
+        }
+        onToggleScreenTime: {
+            frameWindow.actionCenterOpen = false;
+            ScreenTimeService.refreshToday();
+            frameWindow.toggleDropdown("screentime");
+        }
     }
 
     // Embedded top-right expanding slot: Wi-Fi / Bluetooth dropdown OR Normal Notification toast
@@ -795,6 +818,21 @@ PanelWindow {
             visible: frameWindow.activeDropdown === "privacy"
             opacity: frameWindow.activeDropdown === "privacy" ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 150 } }
+        }
+
+        ScreenTimePanel {
+            id: screenTimePanel
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: desiredHeight
+            visible: frameWindow.activeDropdown === "screentime"
+            opacity: frameWindow.activeDropdown === "screentime" ? 1.0 : 0.0
+            Behavior on opacity { NumberAnimation { duration: 150 } }
+            onOpenDashboard: {
+                frameWindow.activeDropdown = "";
+                frameWindow.openScreenTimeDashboard();
+            }
         }
 
         // Normal Desktop Notification Content (top-right)
@@ -1153,9 +1191,12 @@ PanelWindow {
             dndEnabled: frameWindow.dndEnabled
             focusMode: frameWindow.focusMode
             isRecording: frameWindow.isRecording
+            keepAwakeEnabled: frameWindow.manualKeepAwake
+            autoKeepAwake: frameWindow.autoKeepAwake
             onToggleDnd: frameWindow.toggleDnd()
             onToggleFocusMode: frameWindow.focusMode = !frameWindow.focusMode
             onToggleRecording: frameWindow.toggleRecording()
+            onToggleKeepAwake: frameWindow.toggleKeepAwake()
             onCloseRequested: frameWindow.actionCenterOpen = false
 
             Behavior on opacity {

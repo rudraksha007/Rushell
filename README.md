@@ -1,4 +1,4 @@
-# Rushell (Rusel Desktop Shell)
+# Rushell (Rushell Desktop Shell)
 
 <div align="center">
 
@@ -11,15 +11,16 @@
 <br/>
 
 **A fast, fluid, and modular next-generation desktop shell for Wayland / Hyprland.**  
-*Crafted with [Quickshell](https://outfoxxed.me/quickshell/), featuring a screen-edge hollow frame, liquid glass aesthetic, real-time hardware telemetry HUD, hardware notch privacy monitoring, real-time 16-band audio spectrum analyzer, PAM session lock screen, and deep IPC controls.*
+_Crafted with [Quickshell](https://outfoxxed.me/quickshell/), featuring a screen-edge hollow frame, liquid glass aesthetic, real-time hardware telemetry HUD, hardware notch privacy monitoring, real-time 16-band audio spectrum analyzer, PAM session lock screen, and deep IPC controls._
 
 <br/>
 
 <!-- SCREENSHOT: Main Desktop Overview (Hollow Screen Frame, Top Bar, Desktop Clock, Dynamic Ambient Glow) -->
 <!-- PLACEHOLDER: Add your desktop screenshot below showing the complete desktop shell with the top bar, wallpaper, and desktop clock -->
 <!-- Recommended view: Empty desktop with wallpaper, showing the top bar, bottom desktop clock widget, and subtle outer frame -->
+
 ![Rushell Desktop Overview](docs/screenshots/desktop-overview.png)
-*Figure 1: Desktop Overview featuring the hollow screen-edge frame, floating top bar pills, and bottom desktop clock widget.*
+_Figure 1: Desktop Overview featuring the hollow screen-edge frame, floating top bar pills, and bottom desktop clock widget._
 
 </div>
 
@@ -33,15 +34,17 @@
   - [Screen-Edge Hollow Frame (`ShellFrame`)](#1-screen-edge-hollow-frame-shellframe)
   - [Floating Top Bar Panel (`BarContent`)](#2-floating-top-bar-panel-barcontent)
   - [Liquid Glass App Launcher (`AppLauncher`)](#3-liquid-glass-app-launcher-applauncher)
-  - [Desktop Clock & Weather Engine (`Clock` & `Weather`)](#4-desktop-clock--weather-engine-clock--weather)
-  - [Slide-Out Action Center (`ActionCenter`)](#5-slide-out-action-center-actioncenter)
-  - [Hardware Telemetry & System Monitor HUD (`SystemMonitorPanel`)](#6-hardware-telemetry--system-monitor-hud-systemmonitorpanel)
-  - [Dynamic Privacy Notch & Sensor Monitor (`PrivacyMonitor`)](#7-dynamic-privacy-notch--sensor-monitor-privacymonitor)
-  - [Audio Spectrum Pulse & Media Controller (`MediaMonitor`)](#8-audio-spectrum-pulse--media-controller-mediamonitor)
-  - [Wayland Session Lock Screen (`LockScreen`)](#9-wayland-session-lock-screen-lockscreen)
-  - [Floating Wallpaper Picker (`WallpaperPicker`)](#10-floating-wallpaper-picker-wallpaperpicker)
-  - [Wi-Fi & Bluetooth Panels (`WifiPanel` & `BluetoothPanel`)](#11-wi-fi--bluetooth-panels-wifipanel--bluetoothpanel)
-  - [Material Design 3 Theming Engine (`Theme`)](#12-material-design-3-theming-engine-theme)
+  - [Screen Time Tracker & Analytics Dashboard (`ScreenTime`)](#4-screen-time-tracker--analytics-dashboard-screentime)
+  - [Glassmorphic Power Options Dialog (`PowerDialog`)](#5-glassmorphic-power-options-dialog-powerdialog)
+  - [Desktop Clock & Weather Engine (`Clock` & `Weather`)](#6-desktop-clock--weather-engine-clock--weather)
+  - [Slide-Out Action Center (`ActionCenter`)](#7-slide-out-action-center-actioncenter)
+  - [Hardware Telemetry & System Monitor HUD (`SystemMonitorPanel`)](#8-hardware-telemetry--system-monitor-hud-systemmonitorpanel)
+  - [Dynamic Privacy Notch & Sensor Monitor (`PrivacyMonitor`)](#9-dynamic-privacy-notch--sensor-monitor-privacymonitor)
+  - [Audio Spectrum Pulse & Media Controller (`MediaMonitor`)](#10-audio-spectrum-pulse--media-controller-mediamonitor)
+  - [Wayland Session Lock Screen (`LockScreen`)](#11-wayland-session-lock-screen-lockscreen)
+  - [Floating Wallpaper Picker (`WallpaperPicker`)](#12-floating-wallpaper-picker-wallpaperpicker)
+  - [Wi-Fi & Bluetooth Panels (`WifiPanel` & `BluetoothPanel`)](#13-wi-fi--bluetooth-panels-wifipanel--bluetoothpanel)
+  - [Material Design 3 Theming Engine (`Theme`)](#14-material-design-3-theming-engine-theme)
 - [Architecture & Project Structure](#architecture--project-structure)
 - [Dependencies & Prerequisites](#dependencies--prerequisites)
 - [Installation & Setup](#installation--setup)
@@ -59,9 +62,10 @@
 
 ## Overview
 
-**Rushell** is not just another status bar—it is a complete, reactive Wayland desktop environment shell designed specifically for modern Hyprland workflows. 
+**Rushell** is not just another status bar—it is a complete, reactive Wayland desktop environment shell designed specifically for modern Hyprland workflows.
 
 Traditional Linux panels run as separate disconnected bars or widgets. Rushell reimagines the desktop as a unified, continuous canvas:
+
 - **Hollow Frame Geometry**: Rather than occluding windows with a rigid top panel, Rushell wraps the screen in a smooth outer-square, inner-rounded hollow frame rendered via hardware-accelerated QtQuick Shape paths. Input is strictly masked so pointer clicks seamlessly pass through to your tiled Hyprland windows and wallpaper.
 - **Dynamic Geometric Protrusions**: Sub-modules—such as the top-middle Privacy Notch, top-right dropdowns, bottom-middle media player, bottom-right alerts, and right-edge Action Center—physically morph and animate directly out of the frame’s geometry.
 - **Ambient Peripheral Feedback**: The frame itself functions as an ambient notification display. It glows or pulses softly to communicate battery states (charging pulse, low battery red glow), scratchpad / special workspace presence (warm golden tint), or critical hardware thresholds.
@@ -181,7 +185,9 @@ Traditional Linux panels run as separate disconnected bars or widgets. Rushell r
 ## Key Features
 
 ### 1. Screen-Edge Hollow Frame (`ShellFrame`)
+
 The core architectural anchor of Rushell is the screen-edge hollow frame:
+
 - **Mathematical Shape Masking**: Uses QtQuick Shapes (`ShapePath`, `PathLine`, `PathArc`, `CurveRenderer`) with `OddEvenFill` to create an outer rectangle aligned with display borders and an inner rounded cutout (`Theme.frameRadius = 18px`).
 - **Pass-Through Input**: Built with Quickshell `Region` masking. Only the frame border, top bar, and active dropdowns capture mouse pointer events; the desktop center passes 100% of clicks and gestures to Hyprland windows and wallpaper.
 - **Ambient Edge Glow Engine**:
@@ -192,7 +198,10 @@ The core architectural anchor of Rushell is the screen-edge hollow frame:
 - **Focus-Grab Auto Dismiss**: Built with `HyprlandFocusGrab` to immediately close active dropdowns or the Action Center when clicking outside.
 
 ### 2. Floating Top Bar Panel (`BarContent`)
+
 Embedded seamlessly inside the top edge of the shell frame:
+
+- **Far-Left Power Pill (`󰐥`)**: Direct access button to launch the full-screen glassmorphic power options dialog.
 - **Dynamic Workspaces Pill (`Workspaces.qml`)**:
   - 5-workspace dynamic sliding window (1–5, 6–10, 11–15) mapped to the active workspace.
   - Elongated active workspace pill (`24px` width) with smooth cubic width and opacity animations.
@@ -203,6 +212,8 @@ Embedded seamlessly inside the top edge of the shell frame:
   - Appears automatically whenever `gpu-screen-recorder` is active. Features a pulsing red REC indicator and duration tracker. Click to immediately stop recording.
 - **Privacy Pocket**:
   - Dual icons for Camera (`󰄀`) and Microphone (`󰍬`). Glows neon green whenever sensors are engaged by any application. Click to toggle the Privacy Monitor panel.
+- **Screen Time Pill (`󰔟`)**:
+  - Displays today's cumulative active screen time formatted dynamically (`Xh Ym` / `Xm`). Clicking toggles the Screen Time overview dropdown panel.
 - **Unified Control Capsule**:
   - **System Monitor Button**: One-click toggle for the hardware stats HUD.
   - **Wi-Fi Button**: Dynamic signal strength icon (`󰤨`, `󰤥`, `󰤢`, `󰤟`) with status color.
@@ -212,16 +223,49 @@ Embedded seamlessly inside the top edge of the shell frame:
   - **Notification Bell (`NotificationButton.qml`)**: Unread notification counter badge; toggles the slide-out Action Center.
 
 ### 3. Liquid Glass App Launcher (`AppLauncher`)
+
 A clean, floating overlay launcher (`WlrLayer.Overlay`) inspired by macOS Spotlight and Launchpad:
+
 - **Instant Search**: Real-time substring and fuzzy matching over application executable names, generic titles, and comments via `DesktopEntries.applications`.
+- **MRU Recent Apps Frequency Sorting**:
+  - Automatically records launched applications to `~/.local/state/rushell/recent_apps.json`.
+  - Prioritizes most recently and frequently used apps at the top of the launcher grid and list before falling back to alphabetical order.
 - **Dual Display Modes**:
   - **Grid Mode (Launchpad)**: High-resolution application icons with rounded borders and clean typography.
   - **List Mode (Alfred / Spotlight)**: Compact row layout with detailed application descriptions.
 - **Full Keyboard Navigation**: Up / Down / Left / Right arrow navigation, Return to launch, Escape to dismiss.
 - **Auto Sync**: Automatically tracks new `.desktop` files without requiring shell restarts.
 
-### 4. Desktop Clock & Weather Engine (`Clock` & `Weather`)
+### 4. Screen Time Tracker & Analytics Dashboard (`ScreenTime`)
+
+A comprehensive, privacy-respecting active window telemetry daemon and analytics suite backed by a clean 2-table SQLite schema (`logs` and `rules`):
+
+- **Lightweight Asynchronous Daemon (`screentime_daemon.py`)**:
+  - Listens to Hyprland IPC events (`activewindowv2` and `windowtitlev2`) over `.socket2.sock` to capture both window focus switches and browser tab/title changes, logging unfocused periods as `"Desktop"`.
+  - Immediately persists completed window/tab sessions as raw, unaggregated rows (`class`, `initial_title`, `title`, `start_ts`, `duration`) into the `logs` table at `~/.local/share/rushell/screentime.db`.
+  - Serves live stats (combining historical SQLite `logs` + the currently active, unsaved session) and rule management commands over Unix domain socket `rushell-screentime.sock`.
+- **Dynamic Two-Level Grouping & `< 10m` Bucketing**:
+  - Evaluates user split `rules` first (promoting matching windows/websites/PWAs to their own top-level row), then falls back to `class` as top-level with trailing-browser-stripped segment extraction (after `-`, `—`, or `|`) for level-2 child items.
+  - Automatically buckets non-promoted top-level apps under 10 minutes (`< 600s`) into an expandable `"Others"` row.
+- **Quick-Access Screen Time HUD (`ScreenTimePanel`)**:
+  - Polls today's live total (including the active session) every 5 seconds, renders a color-coded stacked usage bar and top-6 breakdown, and opens the full dashboard on click.
+- **Full-Screen Glassmorphic Analytics Dashboard (`ScreenTimeDashboard`)**:
+  - Date range presets (`Today`, `Yesterday`, `7 Days`, `30 Days`, `All`) rendering the dynamic two-level tree with expandable rows.
+  - **One-Click "Promote" / "Unpromote"**: Promote any child item (such as `YouTube` under `firefox`) to its own top-level row—retroactively updating all historical logs—or unpromote it to merge back under its parent app.
+  - **Manual "Add Rule" Form**: Create custom rules matching `match_class` (or `*`), `title` or `initial_title`, substring `pattern`, and `custom_label`, plus manage/delete active split rules.
+
+### 5. Glassmorphic Power Options Dialog (`PowerDialog`)
+
+Full-screen blurred session dialog (`WlrLayer.Overlay`, namespace `rushell-backdrop-power`):
+
+- **Actions**: Shutdown (`systemctl poweroff`), Reboot (`systemctl reboot`), Sleep (`systemctl suspend`), and Cancel.
+- **Safety First**: Defaults selection to "Cancel" to prevent accidental power-offs.
+- **Complete Keyboard & Mouse Control**: Supports Left / Right / Tab arrow navigation, Enter / Return to confirm, Escape to cancel, and click outside the card to dismiss.
+
+### 6. Desktop Clock & Weather Engine (`Clock` & `Weather`)
+
 Rendered directly on `WlrLayer.Bottom`, positioned cleanly over your wallpaper behind open windows:
+
 - **Bold Hero Typography**: Large numeric hours (`hh`), animated breathing colon separator (`:`), minutes (`mm`), seconds (`ss`), and AM/PM tag with tabular figure alignments (`tnum`).
 - **Live Seconds Bar**: Real-time progress bar smoothly indicating progress through the current minute.
 - **Reactive Weather Integration (`Weather.qml`)**:
@@ -230,8 +274,10 @@ Rendered directly on `WlrLayer.Bottom`, positioned cleanly over your wallpaper b
   - Displays current temperature (°C), feels-like temperature, condition description, and location.
   - **Interactive Location Editor**: Click the weather text to open an inline editor. Enter any city name (e.g. `Tokyo`, `London`, `New York`) or clear it to use automatic IP geolocation. Saved persistently in `~/.cache/rushell/weather_location`.
 
-### 5. Slide-Out Action Center (`ActionCenter`)
+### 7. Slide-Out Action Center (`ActionCenter`)
+
 Expanding right-edge panel (`360px`) integrated into the shell frame geometry:
+
 - **Notification Inbox**:
   - List of tracked desktop notifications with application icon, title, message body, and individual dismiss buttons (`✕`).
   - Supports interactive notification actions (click executes default action and dismisses notification).
@@ -242,9 +288,12 @@ Expanding right-edge panel (`360px`) integrated into the shell frame geometry:
   - **󰈈 Focus Mode**: Mutes the bottom audio spectrum visualizer for a distraction-free workspace.
   - **󰑊 Screen Record**: Starts GPU-accelerated 60 FPS screen recording via `gpu-screen-recorder` outputting to `~/Videos/Recordings/`.
   - **󰄀 Screenshot**: Triggers frozen-region screenshot capture via `hyprshot` outputting to `~/Pictures/Screenshots/`.
+  - **󰅶 Keep Awake**: Inhibits idle locking via Wayland `IdleInhibitor` + `IdleMonitor` (also activates automatically when watching video in browsers or media players).
 
-### 6. Hardware Telemetry & System Monitor HUD (`SystemMonitorPanel`)
+### 8. Hardware Telemetry & System Monitor HUD (`SystemMonitorPanel`)
+
 Top-right expanding dropdown providing real-time hardware telemetry:
+
 - **Hardware Autodetection**: Automatically reads CPU model name from `/proc/cpuinfo` and GPU model name via `lspci`.
 - **Thermal Status Screen**: Color-coded CPU and GPU temperature meters (`<50°C` Green, `50–79°C` Yellow, `80°C+` Red) read directly from `/sys/class/hwmon/`.
 - **Network Throughput Meter**: Real-time download and upload bandwidth in `KB/s` and `MB/s` calculated from `/proc/net/dev`.
@@ -256,13 +305,15 @@ Top-right expanding dropdown providing real-time hardware telemetry:
   - Features sustained breach detection (requires 6s above 80% load or 70°C) and hysteresis recovery (10s normal before reset) to eliminate transient spike noise.
   - Automatically triggers the shell frame's ambient red glow on sustained critical load.
 
-### 7. Dynamic Privacy Notch & Sensor Monitor (`PrivacyMonitor`)
+### 9. Dynamic Privacy Notch & Sensor Monitor (`PrivacyMonitor`)
+
 - **Hardware Sniffing**: Inspects both V4L2 webcam consumers (`/dev/video*` via `fuser`) and PipeWire input nodes (`pw-dump`) every 1.5 seconds.
 - **Smart Filtering**: Automatically filters out desktop monitor loopbacks and visualizers (e.g. `rushell-monitor`, `rushell-visualizer`) to eliminate false alarms.
 - **Animated Privacy Notch**: The top-middle edge of the shell frame physically morphs downward into a sleek hardware notch with a glowing green indicator whenever an app begins recording.
 - **Detailed Privacy Panel**: Dropdown panel displaying the exact process names currently using your Camera or Microphone.
 
-### 8. Audio Spectrum Pulse & Media Controller (`MediaMonitor`)
+### 10. Audio Spectrum Pulse & Media Controller (`MediaMonitor`)
+
 - **MPRIS2 Integration**: Automatically tracks active media players (Spotify, Firefox, Chromium, mpv, VLC, etc.) via `Quickshell.Services.Mpris`.
 - **Real-Time 16-Band Goertzel Spectrum Analyzer**:
   - Pipes raw audio from the default sink's monitor stream (`parec`) into an embedded Python DSP script.
@@ -273,25 +324,33 @@ Top-right expanding dropdown providing real-time hardware telemetry:
   - Background live 16-band spectrum visualizer.
   - Album artwork, track title, artist, album, and controls (Previous, Play/Pause, Next).
 
-### 9. Wayland Session Lock Screen (`LockScreen`)
+### 11. Wayland Session Lock Screen (`LockScreen`)
+
 A full-featured Wayland session lock screen implementing `WlSessionLock` and `WlSessionLockSurface`:
+
 - **PAM Authentication**: Secure user verification via `PamContext` (`system-auth`). Features animated shake feedback and error messages on incorrect credentials.
+- **Idle Auto-Lock (`IdleMonitor` & `IdleInhibitor`)**: Uses Quickshell's Wayland `ext-idle-notify-v1` `IdleMonitor` (default `300s` / 5 minutes, respecting active media/fullscreen idle inhibitors) to automatically lock the session on inactivity, while automatically keeping the system awake during video playback (via MPRIS and PipeWire `sink-inputs`) or when **Keep Awake** is enabled in the Action Center.
 - **Sleep & Suspend Auto-Lock**: Actively monitors `org.freedesktop.login1` via D-Bus for `PrepareForSleep(true)` to automatically lock before system suspend or hibernation.
+- **Screen Time Pause on Lock**: Automatically notifies `screentime_daemon.py` (`--lock` / `--unlock`) when the lock state changes so zero screen time is counted toward any app while locked (including across suspend/wake cycles).
 - **Blurred Backdrop**: Overlays Hyprland's compositor blur using the `rushell-backdrop-lockscreen` layer namespace.
 - **User Avatar Discovery**: Automatically searches `~/Pictures/user.*` (`.png`, `.jpg`, `.webp`) and displays your circular avatar and username.
 - **Integrated Lock Screen Media HUD**: Complete with track metadata, album art, playback controls, live 16-band audio visualizer, and an interactive scrubbable seek bar.
 
-### 10. Floating Wallpaper Picker (`WallpaperPicker`)
+### 12. Floating Wallpaper Picker (`WallpaperPicker`)
+
 Floating dialog (`WlrLayer.Overlay`) with negative exclusive zone:
+
 - **`awww` Engine Integration**: Smooth animated transitions (fade, wipe, wave, grow, center, outer, random) with configurable duration and cubic bezier curves.
 - **Auto Scan & Inotify Watcher**: Automatically lists all `.jpg`, `.jpeg`, `.png`, `.webp`, and `.gif` images in `~/Pictures/Wallpapers/` and uses `inotifywait` to reload instantly when files are added or deleted.
 - **Keyboard & Mouse Navigation**: 3-column thumbnail grid with arrow key navigation, Enter to apply, and Escape to dismiss.
 
-### 11. Wi-Fi & Bluetooth Panels (`WifiPanel` & `BluetoothPanel`)
+### 13. Wi-Fi & Bluetooth Panels (`WifiPanel` & `BluetoothPanel`)
+
 - **Wi-Fi**: Toggle wireless radio, manual rescan with rotating animation, list sorted by signal strength and connection state, inline WPA password prompt, and "Forget Network" button.
 - **Bluetooth**: Toggle Bluetooth adapter, scan for discoverable devices, battery percentage readout for supported headsets/accessories, and a dedicated **"Auto-Play Media on Connect"** toggle that automatically resumes your music player when your headphones connect.
 
-### 12. Material Design 3 Theming Engine (`Theme`)
+### 14. Material Design 3 Theming Engine (`Theme`)
+
 - **Tokens Architecture**: Adheres to Material 3 surface roles: `surface`, `surfaceContainer`, `surfaceContainerHigh`, `surfaceContainerHighest`, `onSurface`, `primary`, `onPrimary`, `outline`, `outlineVariant`, `accent`, etc.
 - **JSON Theme Definitions**: Themes live in `themes/dark.json` and `themes/light.json`.
 - **Live Hot-Reloading**: Built with Quickshell `FileView { watchChanges: true }`. Changes saved to theme JSON files are reflected immediately on screen without restarting the shell.
@@ -338,10 +397,18 @@ Rushell/
     │   ├── PrivacyPanel.qml       # Active camera and microphone consumer list
     │   ├── MediaMonitor.qml       # MPRIS player tracker & Python 16-band Goertzel analyzer
     │   ├── MediaPanel.qml         # Expanded bottom media controller with live spectrum
+    │   ├── PowerDialog.qml        # Full-screen dimmed + blurred power confirmation dialog
     │   │
     │   └── launcher/              # Application launcher
     │       ├── qmldir             # Launcher module exports
-    │       └── AppLauncher.qml    # Liquid glass floating application launcher (Grid/List)
+    │       └── AppLauncher.qml    # Liquid glass floating application launcher (Grid/List & MRU recents)
+    │
+    ├── screentime/                # Screen Time telemetry & analytics
+    │   ├── qmldir                 # Screen time module exports
+    │   ├── screentime_daemon.py   # Hyprland activewindowv2/windowtitlev2 listener, 2-table SQLite & IPC server
+    │   ├── ScreenTimeService.qml  # Singleton coordinating live HUD polling, date ranges & rule IPC
+    │   ├── ScreenTimePanel.qml    # Top-right HUD with today's live bar & application breakdown
+    │   └── ScreenTimeDashboard.qml# Full-screen two-level tree dashboard, Promote/Unpromote & Add Rule form
     │
     ├── notifications/             # Notification subsystem & Action Center
     │   ├── qmldir                 # Notifications module exports
@@ -366,6 +433,7 @@ Rushell/
 Rushell is designed for Arch Linux running Hyprland. Install the required dependencies using `pacman` and an AUR helper (`yay` or `paru`):
 
 ### Core Runtime Packages
+
 ```bash
 # Core Quickshell, Wayland, Audio and System Services
 sudo pacman -S --needed \
@@ -395,7 +463,9 @@ yay -S --needed \
 > **Note on `awww` vs `swww`:** Rushell uses `awww` (a modern Rust rewrite of swww). If you prefer `swww`, you can alias `awww` to `swww` or adjust `modules/wallpaper/Wallpaper.qml`.
 
 ### Recommended Fonts
+
 To ensure all icons, weather symbols, and typography render crisp and complete:
+
 ```bash
 sudo pacman -S --needed \
     ttf-nerd-fonts-symbols \
@@ -409,23 +479,30 @@ sudo pacman -S --needed \
 ## Installation & Setup
 
 ### 1. Clone the Repository
+
 Clone Rushell into your preferred directory (for example, inside `~/VSCode/Rushell` or `~/.config/quickshell/rushell`):
+
 ```bash
 git clone https://github.com/your-username/Rushell.git ~/VSCode/Rushell
 cd ~/VSCode/Rushell
 ```
 
 ### 2. Verify Directory Structure
+
 Ensure standard user directories exist for wallpapers, screenshots, and recordings:
+
 ```bash
 mkdir -p ~/Pictures/Wallpapers
 mkdir -p ~/Pictures/Screenshots
 mkdir -p ~/Videos/Recordings
 ```
+
 Add a few `.jpg` or `.png` wallpapers to `~/Pictures/Wallpapers` to populate the wallpaper picker!
 
 ### 3. Test Run in Interactive Mode
+
 Launch Rushell in foreground mode to verify that all modules load without errors:
+
 ```bash
 chmod +x run.sh
 ./run.sh
@@ -436,14 +513,18 @@ chmod +x run.sh
 ## Hyprland Integration
 
 ### 1. Autostart Rushell
+
 Add the following to your `~/.config/hypr/hyprland.conf`:
+
 ```ini
 # Start Rushell as a background daemon
 exec-once = /home/rudr/VSCode/Rushell/run.sh -d
 ```
 
 ### 2. Layer Rules (Blur & Transparency)
+
 To achieve translucent liquid glass aesthetics with background compositor blur, add these layer rules to your `hyprland.conf`:
+
 ```ini
 # Blur the Rushell desktop overlays, launcher, and lockscreen
 layerrule = blur, rushell-backdrop.*
@@ -451,15 +532,28 @@ layerrule = ignorealpha 0.2, rushell-backdrop.*
 
 layerrule = blur, rushell-backdrop-lockscreen
 layerrule = ignorealpha 0.2, rushell-backdrop-lockscreen
+
+layerrule = blur, rushell-backdrop-power
+layerrule = ignorealpha 0.2, rushell-backdrop-power
+
+layerrule = blur, rushell-backdrop-screentime
+layerrule = ignorealpha 0.2, rushell-backdrop-screentime
 ```
 
 ### 3. Keybindings (Hyprland Config)
+
 Bind Rushell's IPC calls or global shortcuts in your `hyprland.conf`:
 
 ```ini
 # App Launcher (Super / Win key or Super + Space)
 bind = SUPER, SUPER_L, exec, quickshell ipc call launcher toggle
 bind = SUPER, Space, exec, quickshell ipc call launcher toggle
+
+# Power Options Dialog (Super + Escape or Super + Backspace)
+bind = SUPER, Escape, exec, quickshell ipc call power toggle
+
+# Screen Time Dashboard (Super + Alt + S)
+bind = SUPER ALT, S, exec, quickshell ipc call screentime toggle
 
 # Lock Screen (Super + L)
 bind = SUPER, L, exec, quickshell ipc call lockscreen lock
@@ -474,9 +568,12 @@ bind = SUPER ALT, T, exec, quickshell ipc call theme toggle
 bind = SUPER, N, exec, quickshell ipc call shell toggleActionCenter
 ```
 
-*If you use Hyprland's Lua configuration (`keybinds.lua`), bind them via `hl.dsp.exec_cmd`:*
+_If you use Hyprland's Lua configuration (`keybinds.lua`), bind them via `hl.dsp.exec_cmd`:_
+
 ```lua
 create_bind("SUPER + SUPER_L", hl.dsp.exec_cmd("quickshell ipc call launcher toggle"), release)
+create_bind("SUPER + ESCAPE", hl.dsp.exec_cmd("quickshell ipc call power toggle"))
+create_bind("SUPER + ALT + S", hl.dsp.exec_cmd("quickshell ipc call screentime toggle"))
 create_bind("SUPER + L", hl.dsp.exec_cmd("quickshell ipc call lockscreen lock"))
 create_bind("SUPER + ALT + W", hl.dsp.exec_cmd("quickshell ipc call wallpaper toggle"))
 create_bind("SUPER + ALT + T", hl.dsp.exec_cmd("quickshell ipc call theme toggle"))
@@ -488,28 +585,44 @@ create_bind("SUPER + ALT + T", hl.dsp.exec_cmd("quickshell ipc call theme toggle
 
 Rushell exposes a rich IPC interface via `quickshell ipc call <target> <method> [args...]`. You can invoke these commands from the terminal, shell scripts, or Hyprland keybindings:
 
-| Target | Method | Arguments | Description |
-| :--- | :--- | :--- | :--- |
-| `launcher` | `toggle` | — | Toggles the liquid glass app launcher open/close. |
-| `launcher` | `open` | — | Opens the launcher and focuses search input. |
-| `launcher` | `close` | — | Closes the app launcher. |
-| `launcher` | `refresh` | — | Rescans system `.desktop` application files. |
-| `lockscreen` | `lock` | — | Immediately engages the session lock screen. |
-| `lockscreen` | `unlock` | — | Unlocks the session (called internally upon valid PAM auth). |
-| `lockscreen` | `toggle` | — | Toggles the lock screen state. |
-| `wallpaper` | `toggle` | — | Toggles the floating wallpaper picker window. |
-| `theme` | `toggle` | — | Toggles between Dark Mode and Light Mode. |
-| `theme` | `setMode` | `"dark"` \| `"light"` | Sets the explicit theme mode. |
-| `weather` | `setLocation` | `"<city>"` | Sets a manual weather location (e.g. `London`). |
-| `weather` | `clearLocation`| — | Clears manual location, reverting to auto IP detection. |
-| `recorder` | `toggle` | — | Toggles GPU screen recording on or off. |
-| `recorder` | `setRecording` | `true` \| `false` | Manually synchronizes recording state. |
-| `recorder` | `sync` | — | Inspects `gpu-screen-recorder` processes to sync indicator. |
+| Target       | Method          | Arguments             | Description                                                  |
+| :----------- | :-------------- | :-------------------- | :----------------------------------------------------------- |
+| `launcher`   | `toggle`        | —                     | Toggles the liquid glass app launcher open/close.            |
+| `launcher`   | `open`          | —                     | Opens the launcher and focuses search input.                 |
+| `launcher`   | `close`         | —                     | Closes the app launcher.                                     |
+| `launcher`   | `refresh`       | —                     | Rescans system `.desktop` application files.                 |
+| `power`      | `toggle`        | —                     | Toggles the glassmorphic power options dialog.               |
+| `power`      | `open`          | —                     | Opens the power options dialog.                              |
+| `power`      | `close`         | —                     | Closes the power options dialog.                             |
+| `screentime` | `toggle`        | —                     | Toggles the full-screen Screen Time analytics dashboard.     |
+| `screentime` | `open`          | —                     | Opens the Screen Time dashboard.                             |
+| `screentime` | `close`         | —                     | Closes the Screen Time dashboard.                            |
+| `lockscreen` | `lock`          | —                     | Immediately engages the session lock screen.                 |
+| `lockscreen` | `unlock`        | —                     | Unlocks the session (called internally upon valid PAM auth). |
+| `lockscreen` | `toggle`        | —                     | Toggles the lock screen state.                               |
+| `wallpaper`  | `toggle`        | —                     | Toggles the floating wallpaper picker window.                |
+| `theme`      | `toggle`        | —                     | Toggles between Dark Mode and Light Mode.                    |
+| `theme`      | `setMode`       | `"dark"` \| `"light"` | Sets the explicit theme mode.                                |
+| `weather`    | `setLocation`   | `"<city>"`            | Sets a manual weather location (e.g. `London`).              |
+| `weather`    | `clearLocation` | —                     | Clears manual location, reverting to auto IP detection.      |
+| `recorder`   | `toggle`        | —                     | Toggles GPU screen recording on or off.                      |
+| `recorder`   | `setRecording`  | `true` \| `false`     | Manually synchronizes recording state.                       |
+| `recorder`   | `sync`          | —                     | Inspects `gpu-screen-recorder` processes to sync indicator.  |
+| `keepawake`  | `toggle`        | —                     | Toggles manual Keep Awake mode on or off.                    |
+| `keepawake`  | `enable`        | —                     | Enables manual Keep Awake mode.                              |
+| `keepawake`  | `disable`       | —                     | Disables manual Keep Awake mode.                             |
 
 ### Example CLI Invocations
+
 ```bash
 # Lock the desktop
 quickshell ipc call lockscreen lock
+
+# Toggle power options dialog
+quickshell ipc call power toggle
+
+# Toggle screen time analytics dashboard
+quickshell ipc call screentime toggle
 
 # Toggle application launcher
 quickshell ipc call launcher toggle
@@ -529,7 +642,9 @@ quickshell ipc call recorder toggle
 ## Customization & Configuration
 
 ### Color Palette & Tokens
+
 Theme settings are defined in clean JSON files located in `themes/`:
+
 - `themes/dark.json`
 - `themes/light.json`
 
@@ -560,8 +675,10 @@ Because Rushell uses `FileView` with dynamic file watching, **edits to these JSO
 ```
 
 ### Weather Location Configuration
+
 By default, Rushell detects your location automatically via your public IP address through `wttr.in`.
 To customize your city:
+
 1. **Interactive UI**: Simply click on the Weather text on the desktop clock widget to type your city, then press Enter.
 2. **Via IPC**:
    ```bash
@@ -570,9 +687,11 @@ To customize your city:
 3. **Cache File**: The active location is stored in `~/.cache/rushell/weather_location`.
 
 ### Turbo Mode (HP-WMI Fan Boost) Permissions
+
 The Action Center includes a **Turbo** button designed for HP laptops supporting `hp-wmi` fan control (`/sys/devices/platform/hp-wmi/hwmon/hwmon*/pwm1_enable`).
 
 To allow toggling Turbo Mode without prompting for a password each time, create a udev rule:
+
 ```bash
 sudo tee /etc/udev/rules.d/99-hp-wmi.rules << 'EOF'
 ACTION=="add|change", SUBSYSTEM=="hwmon", ATTR{name}=="hp-wmi", RUN+="/bin/chmod 0666 /sys/devices/platform/hp-wmi/hwmon/%k/pwm1_enable"
@@ -581,7 +700,9 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
 ### User Avatar Customization
+
 The lock screen automatically looks for your user avatar image in `~/Pictures`:
+
 - Supported names: `~/Pictures/user.png`, `~/Pictures/user.jpg`, `~/Pictures/user.webp`.
 - Recommended size: Square aspect ratio (`300x300` or higher).
 
@@ -590,10 +711,12 @@ The lock screen automatically looks for your user avatar image in `~/Pictures`:
 ## Troubleshooting & FAQ
 
 ### 1. The lock screen rejects my password or says "Authentication unavailable"
+
 - Ensure your user has access to PAM. Rushell uses the standard PAM service config `system-auth` (`/etc/pam.d/system-auth`), which is default on Arch Linux.
 - If you use a custom PAM service name, adjust `pam.config` in `modules/lockscreen/LockScreen.qml`.
 
 ### 2. The audio visualizer is flat / not reacting to music
+
 - Ensure `parec` (part of `pulseaudio-utils` or `pipewire-pulse`) is installed.
 - Check that PipeWire's default audio sink is active:
   ```bash
@@ -602,6 +725,7 @@ The lock screen automatically looks for your user avatar image in `~/Pictures`:
 - Make sure **Focus Mode** is not enabled in the Action Center (Focus Mode intentionally mutes the bottom visualizer to prevent distractions).
 
 ### 3. Screen recording fails to start
+
 - Verify that `gpu-screen-recorder` is installed:
   ```bash
   gpu-screen-recorder --version
@@ -609,6 +733,7 @@ The lock screen automatically looks for your user avatar image in `~/Pictures`:
 - Rushell records desktop audio using `default_output` and saves recordings to `~/Videos/Recordings/`. Ensure that directory is writable.
 
 ### 4. Wallpapers are not changing or transition fails
+
 - Check that `awww-daemon` (or `swww-daemon`) is able to run:
   ```bash
   awww-daemon &
@@ -617,6 +742,7 @@ The lock screen automatically looks for your user avatar image in `~/Pictures`:
 - Verify images are placed in `~/Pictures/Wallpapers/`.
 
 ### 5. Hotkeys not registering in Hyprland
+
 - Check if your running Quickshell instance matches your script path:
   ```bash
   quickshell list

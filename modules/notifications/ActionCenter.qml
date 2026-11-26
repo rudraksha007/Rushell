@@ -15,11 +15,14 @@ Item {
     property bool turboEnabled: false
     property bool focusMode: false
     property bool isRecording: false
+    property bool keepAwakeEnabled: false
+    property bool autoKeepAwake: false
 
     signal closeRequested()
     signal toggleDnd()
     signal toggleFocusMode()
     signal toggleRecording()
+    signal toggleKeepAwake()
 
     // Read current hp-wmi pwm1_enable status (0 = Turbo/Full speed, 2 = Auto)
     Process {
@@ -529,6 +532,59 @@ Item {
                                 screenshotProc.running = true;
                             }
                         }
+                    }
+                }
+
+                // f. Keep Awake (inhibit idle lock manually; also shows auto-active state during video playback)
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 64
+                    radius: Theme.cornerRadius
+                    color: actionCenter.keepAwakeEnabled
+                           ? Theme.accent
+                           : (awakeMouse.containsMouse ? Theme.bgHover : Theme.bgElevated)
+                    border.color: (actionCenter.keepAwakeEnabled || actionCenter.autoKeepAwake)
+                           ? Theme.accent
+                           : Theme.outlineVariant
+                    border.width: 1
+
+                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on border.color { ColorAnimation { duration: 150 } }
+
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: (actionCenter.keepAwakeEnabled || actionCenter.autoKeepAwake) ? "󰅶" : "󰛊"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 18
+                            color: actionCenter.keepAwakeEnabled
+                                   ? Theme.bgBase
+                                   : (actionCenter.autoKeepAwake ? Theme.accent : Theme.textPrimary)
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: actionCenter.keepAwakeEnabled
+                                  ? "Keep Awake"
+                                  : (actionCenter.autoKeepAwake ? "Auto Awake" : "Keep Awake")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Medium
+                            color: actionCenter.keepAwakeEnabled
+                                   ? Theme.bgBase
+                                   : (actionCenter.autoKeepAwake ? Theme.accent : Theme.textPrimary)
+                        }
+                    }
+
+                    MouseArea {
+                        id: awakeMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: actionCenter.toggleKeepAwake()
                     }
                 }
             }
