@@ -27,40 +27,113 @@ PanelWindow {
     readonly property int actionCenterWidth: 360
     property real rightEdgeWidth: actionCenterOpen ? (Theme.frameEdgeWidth + actionCenterWidth) : Theme.frameEdgeWidth
 
-    // Expanding top-right slot: Wi-Fi / Bluetooth dropdown OR Normal Notification toast
+    // Expanding top-right slot: Wi-Fi / Bluetooth / Sysmon / Privacy / ScreenTime OR Stacked Notifications
     property string activeDropdown: ""
-    property bool notifToastOpen: false
-    property var currentNotification: null
+    property string lastDropdown: ""
+    property var activeNotifications: []
+    property int nextNotifUid: 1
 
-    readonly property int topRightW: activeDropdown === "sysmon" ? 380 : (activeDropdown === "privacy" ? 300 : (activeDropdown === "screentime" ? 360 : (activeDropdown !== "" ? 340 : 360)))
-    property real topRightH: activeDropdown === "sysmon" ? sysmonPanel.desiredHeight : (activeDropdown === "privacy" ? privacyPanel.desiredHeight : (activeDropdown === "screentime" ? screenTimePanel.desiredHeight : (activeDropdown !== "" ? 360 : (notifToastOpen ? 88 : 0))))
+    onActiveDropdownChanged: {
+        if (activeDropdown !== "") {
+            lastDropdown = activeDropdown;
+        }
+    }
+
+    onTopRightHChanged: {
+        if (topRightH <= 1 && activeDropdown === "") {
+            lastDropdown = "";
+        }
+    }
+
+    function dropdownWidthFor(name) {
+        if (name === "sysmon") return 380;
+        if (name === "privacy") return 300;
+        if (name === "screentime") return 360;
+        if (name !== "") return 340;
+        return 360;
+    }
+
+    readonly property real notifStackH: activeNotifications.length > 0 ? (notifStackCol.implicitHeight + 16) : 0
+
+    property real topRightW: activeDropdown !== ""
+        ? dropdownWidthFor(activeDropdown)
+        : (activeNotifications.length > 0
+            ? 360
+            : ((topRightH > 1 && lastDropdown !== "") ? dropdownWidthFor(lastDropdown) : 360))
+
+    property real topRightH: activeDropdown === "sysmon"
+        ? sysmonPanel.desiredHeight
+        : (activeDropdown === "privacy"
+            ? privacyPanel.desiredHeight
+            : (activeDropdown === "screentime"
+                ? screenTimePanel.desiredHeight
+                : (activeDropdown !== ""
+                    ? 360
+                    : notifStackH)))
 
     function toggleDropdown(name) {
         if (activeDropdown === name) {
             activeDropdown = "";
         } else {
-            notifToastOpen = false;
             activeDropdown = name;
         }
     }
 
+    Behavior on topRightW {
+        enabled: frameWindow.topRightH > 1 && (frameWindow.activeDropdown !== "" || frameWindow.activeNotifications.length > 0)
+        NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+    }
+
     Behavior on topRightH {
-        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
     }
 
     Timer {
-        id: notifHideTimer
-        interval: 5000
-        repeat: false
-        onTriggered: frameWindow.notifToastOpen = false
+        id: notifExpiryTimer
+        interval: 250
+        repeat: true
+        running: frameWindow.activeNotifications.length > 0
+        onTriggered: {
+            let now = Date.now();
+            let list = frameWindow.activeNotifications;
+            let kept = [];
+            let changed = false;
+            for (let i = 0; i < list.length; i++) {
+                if (list[i].expiresAt > now) {
+                    kept.push(list[i]);
+                } else {
+                    changed = true;
+                }
+            }
+            if (changed) {
+                frameWindow.activeNotifications = kept;
+            }
+        }
     }
 
     function showNotification(notif) {
-        currentNotification = notif;
+        if (!notif) return;
         if (activeDropdown === "") {
-            notifToastOpen = true;
-            notifHideTimer.interval = (notif && notif.expireTimeout > 0) ? notif.expireTimeout : 5000;
-            notifHideTimer.restart();
+            lastDropdown = "";
+        }
+        let timeoutMs = (notif.expireTimeout > 0) ? notif.expireTimeout : 5000;
+        let now = Date.now();
+        let next = frameWindow.activeNotifications.filter(item => item.notif !== notif);
+        next.push({
+            uid: frameWindow.nextNotifUid++,
+            notif: notif,
+            expiresAt: now + timeoutMs
+        });
+        if (next.length > 5) {
+            next = next.slice(next.length - 5);
+        }
+        frameWindow.activeNotifications = next;
+    }
+
+    function removeNotification(uid) {
+        let next = frameWindow.activeNotifications.filter(item => item.uid !== uid);
+        if (next.length !== frameWindow.activeNotifications.length) {
+            frameWindow.activeNotifications = next;
         }
     }
 
@@ -74,33 +147,71 @@ PanelWindow {
         }
     }
 
-    // Expanding bottom-right system alert state (charging, on battery, wifi/bt, media device)
-    property bool alertOpen: false
+    // Expanding bottom-right stacked system alerts (charging, on battery, wifi/bt, media device)
+    property var activeAlerts: []
+    property int nextAlertUid: 1
     readonly property int alertW: 340
-    property real alertH: alertOpen ? 58 : 0
-    property string alertIcon: ""
-    property string alertTitle: ""
-    property string alertDetail: ""
-    property color alertAccent: Theme.accent
+    property real alertH: activeAlerts.length > 0 ? (alertStackCol.implicitHeight + 14) : 0
 
     Behavior on alertH {
-        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
     }
 
     Timer {
-        id: alertHideTimer
-        interval: 3000
-        repeat: false
-        onTriggered: frameWindow.alertOpen = false
+        id: alertExpiryTimer
+        interval: 250
+        repeat: true
+        running: frameWindow.activeAlerts.length > 0
+        onTriggered: {
+            let now = Date.now();
+            let list = frameWindow.activeAlerts;
+            let kept = [];
+            let changed = false;
+            for (let i = 0; i < list.length; i++) {
+                if (list[i].expiresAt > now) {
+                    kept.push(list[i]);
+                } else {
+                    changed = true;
+                }
+            }
+            if (changed) {
+                frameWindow.activeAlerts = kept;
+            }
+        }
     }
 
     function showAlert(icon, title, detail, accent) {
-        alertIcon = icon;
-        alertTitle = title;
-        alertDetail = detail;
-        alertAccent = accent;
-        alertOpen = true;
-        alertHideTimer.restart();
+        let now = Date.now();
+        let next = frameWindow.activeAlerts.slice();
+        let updatedExisting = false;
+        for (let i = 0; i < next.length; i++) {
+            if (next[i].title === title && next[i].detail === detail) {
+                next[i] = {
+                    uid: next[i].uid,
+                    icon: icon,
+                    title: title,
+                    detail: detail,
+                    accent: accent,
+                    expiresAt: now + 3000
+                };
+                updatedExisting = true;
+                break;
+            }
+        }
+        if (!updatedExisting) {
+            next.push({
+                uid: frameWindow.nextAlertUid++,
+                icon: icon,
+                title: title,
+                detail: detail,
+                accent: accent,
+                expiresAt: now + 3000
+            });
+        }
+        if (next.length > 4) {
+            next = next.slice(next.length - 4);
+        }
+        frameWindow.activeAlerts = next;
     }
 
     // Expanding bottom-middle OSD state (volume & brightness)
@@ -154,7 +265,7 @@ PanelWindow {
     property string privacyNotchApp: ""
 
     Behavior on privacyNotchH {
-        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
     }
 
     Timer {
@@ -262,7 +373,7 @@ PanelWindow {
     }
 
     Behavior on rightEdgeWidth {
-        NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+        NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
     }
 
     anchors {
@@ -781,9 +892,9 @@ PanelWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             height: 360
-            visible: frameWindow.activeDropdown === "wifi"
+            visible: opacity > 0.01
             opacity: frameWindow.activeDropdown === "wifi" ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         }
 
         BluetoothPanel {
@@ -791,9 +902,9 @@ PanelWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             height: 360
-            visible: frameWindow.activeDropdown === "bluetooth"
+            visible: opacity > 0.01
             opacity: frameWindow.activeDropdown === "bluetooth" ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         }
 
         SystemMonitorPanel {
@@ -802,9 +913,9 @@ PanelWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             height: desiredHeight
-            visible: frameWindow.activeDropdown === "sysmon"
+            visible: opacity > 0.01
             opacity: frameWindow.activeDropdown === "sysmon" ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         }
 
         PrivacyPanel {
@@ -815,9 +926,9 @@ PanelWindow {
             height: desiredHeight
             camApps: privacyMonitor.camApps
             micApps: privacyMonitor.micApps
-            visible: frameWindow.activeDropdown === "privacy"
+            visible: opacity > 0.01
             opacity: frameWindow.activeDropdown === "privacy" ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         }
 
         ScreenTimePanel {
@@ -826,131 +937,188 @@ PanelWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             height: desiredHeight
-            visible: frameWindow.activeDropdown === "screentime"
+            visible: opacity > 0.01
             opacity: frameWindow.activeDropdown === "screentime" ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             onOpenDashboard: {
                 frameWindow.activeDropdown = "";
                 frameWindow.openScreenTimeDashboard();
             }
         }
 
-        // Normal Desktop Notification Content (top-right)
+        // Stacked Desktop Notifications (top-right)
         Item {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 88
-            visible: frameWindow.activeDropdown === "" && frameWindow.notifToastOpen
-            opacity: (frameWindow.activeDropdown === "" && frameWindow.notifToastOpen) ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            height: notifStackCol.implicitHeight + 16
+            visible: frameWindow.activeDropdown === "" && frameWindow.activeNotifications.length > 0
+            opacity: (frameWindow.activeDropdown === "" && frameWindow.activeNotifications.length > 0) ? 1.0 : 0.0
+            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
-            RowLayout {
+            ColumnLayout {
+                id: notifStackCol
                 anchors {
-                    fill: parent
-                    leftMargin: 14
-                    rightMargin: 14
-                    topMargin: 10
-                    bottomMargin: 10
+                    top: parent.top
+                    left: parent.left
+                    right: parent.right
+                    topMargin: 8
+                    leftMargin: 10
+                    rightMargin: 10
                 }
-                spacing: 10
+                spacing: 8
 
-                Rectangle {
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    radius: 10
-                    color: Theme.bgElevated
-                    clip: true
+                Repeater {
+                    model: frameWindow.activeNotifications
 
-                    IconImage {
-                        id: notifIconImg
-                        anchors.centerIn: parent
-                        implicitSize: 26
-                        source: frameWindow.currentNotification ? (frameWindow.currentNotification.appIcon || frameWindow.currentNotification.image || "") : ""
-                        visible: source.toString().length > 0
-                    }
+                    delegate: Rectangle {
+                        id: notifToastCard
+                        required property var modelData
 
-                    Text {
-                        anchors.centerIn: parent
-                        visible: !notifIconImg.visible
-                        text: "󰂚"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 18
-                        color: Theme.accent
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-
-                    RowLayout {
                         Layout.fillWidth: true
+                        implicitHeight: Math.max(72, notifRow.implicitHeight + 18)
+                        radius: 12
+                        color: notifCardMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.04)
+                        border.color: Theme.outlineVariant
+                        border.width: 1
 
-                        Text {
-                            text: frameWindow.currentNotification ? frameWindow.currentNotification.appName : ""
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 10
-                            font.weight: Font.DemiBold
-                            color: Theme.accent
+                        Behavior on color { ColorAnimation { duration: 140 } }
+
+                        Connections {
+                            target: notifToastCard.modelData ? notifToastCard.modelData.notif : null
+                            function onClosed() {
+                                if (notifToastCard.modelData) {
+                                    frameWindow.removeNotification(notifToastCard.modelData.uid);
+                                }
+                            }
                         }
 
-                        Item { Layout.fillWidth: true }
+                        MouseArea {
+                            id: notifCardMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                let n = notifToastCard.modelData ? notifToastCard.modelData.notif : null;
+                                if (n) {
+                                    if (n.actions && n.actions.length > 0) {
+                                        let defAct = n.actions.find(a => a.identifier === "default") || n.actions[0];
+                                        if (defAct) defAct.invoke();
+                                    }
+                                    n.dismiss();
+                                }
+                                if (notifToastCard.modelData) {
+                                    frameWindow.removeNotification(notifToastCard.modelData.uid);
+                                }
+                            }
+                        }
 
-                        Text {
-                            text: "✕"
-                            font.pixelSize: 10
-                            color: Theme.textMuted
-                            MouseArea {
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: frameWindow.notifToastOpen = false
+                        RowLayout {
+                            id: notifRow
+                            anchors {
+                                fill: parent
+                                leftMargin: 10
+                                rightMargin: 10
+                                topMargin: 9
+                                bottomMargin: 9
+                            }
+                            spacing: 10
+
+                            Rectangle {
+                                Layout.preferredWidth: 38
+                                Layout.preferredHeight: 38
+                                radius: 10
+                                color: Theme.bgElevated
+                                clip: true
+
+                                IconImage {
+                                    id: notifIconImg
+                                    anchors.centerIn: parent
+                                    implicitSize: 24
+                                    source: (notifToastCard.modelData && notifToastCard.modelData.notif)
+                                        ? (notifToastCard.modelData.notif.appIcon || notifToastCard.modelData.notif.image || "")
+                                        : ""
+                                    visible: source.toString().length > 0
+                                }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: !notifIconImg.visible
+                                    text: "󰂚"
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 17
+                                    color: Theme.accent
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+
+                                    Text {
+                                        text: (notifToastCard.modelData && notifToastCard.modelData.notif)
+                                            ? notifToastCard.modelData.notif.appName
+                                            : ""
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                        color: Theme.accent
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    Text {
+                                        text: "✕"
+                                        font.pixelSize: 10
+                                        color: Theme.textMuted
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                if (notifToastCard.modelData) {
+                                                    frameWindow.removeNotification(notifToastCard.modelData.uid);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: (notifToastCard.modelData && notifToastCard.modelData.notif)
+                                        ? notifToastCard.modelData.notif.summary
+                                        : ""
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeNormal
+                                    font.bold: true
+                                    color: Theme.textPrimary
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: (notifToastCard.modelData && notifToastCard.modelData.notif)
+                                        ? notifToastCard.modelData.notif.body
+                                        : ""
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    color: Theme.textSecondary
+                                    visible: text.length > 0
+                                }
                             }
                         }
                     }
-
-                    Text {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        text: frameWindow.currentNotification ? frameWindow.currentNotification.summary : ""
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeNormal
-                        font.bold: true
-                        color: Theme.textPrimary
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        text: frameWindow.currentNotification ? frameWindow.currentNotification.body : ""
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.textSecondary
-                        visible: text.length > 0
-                    }
-                }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: {
-                    if (frameWindow.currentNotification) {
-                        let n = frameWindow.currentNotification;
-                        if (n.actions && n.actions.length > 0) {
-                            let defAct = n.actions.find(a => a.identifier === "default") || n.actions[0];
-                            if (defAct) defAct.invoke();
-                        }
-                        n.dismiss();
-                    }
-                    frameWindow.notifToastOpen = false;
                 }
             }
         }
     }
 
-    // Embedded bottom-right system alert slot (charging, on battery, wifi/bt, media device)
+    // Embedded bottom-right stacked system alert slot (charging, on battery, wifi/bt, media device)
     Item {
         id: alertSlot
         x: frameWindow.width - frameWindow.rightEdgeWidth - frameWindow.alertW
@@ -960,45 +1128,77 @@ PanelWindow {
         clip: true
         visible: frameWindow.alertH > 1
 
-        RowLayout {
+        ColumnLayout {
+            id: alertStackCol
             anchors {
-                fill: parent
-                leftMargin: 18
-                rightMargin: 16
+                top: parent.top
+                left: parent.left
+                right: parent.right
+                topMargin: 7
+                leftMargin: 10
+                rightMargin: 10
             }
-            spacing: 12
-            opacity: frameWindow.alertOpen ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            spacing: 6
+            opacity: frameWindow.activeAlerts.length > 0 ? 1.0 : 0.0
+            Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-            Text {
-                text: frameWindow.alertIcon
-                font.family: Theme.fontFamily
-                font.pixelSize: 22
-                color: frameWindow.alertAccent
-            }
+            Repeater {
+                model: frameWindow.activeAlerts
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
+                delegate: Rectangle {
+                    id: alertCard
+                    required property var modelData
 
-                Text {
                     Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    text: frameWindow.alertTitle
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeTitle
-                    font.weight: Font.DemiBold
-                    color: Theme.textPrimary
-                }
+                    implicitHeight: Math.max(48, alertRow.implicitHeight + 12)
+                    radius: 10
+                    color: Qt.rgba(1, 1, 1, 0.04)
+                    border.color: Theme.outlineVariant
+                    border.width: 1
 
-                Text {
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    text: frameWindow.alertDetail
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeSmall
-                    color: Theme.textSecondary
-                    visible: text.length > 0
+                    RowLayout {
+                        id: alertRow
+                        anchors {
+                            fill: parent
+                            leftMargin: 12
+                            rightMargin: 12
+                            topMargin: 6
+                            bottomMargin: 6
+                        }
+                        spacing: 10
+
+                        Text {
+                            text: alertCard.modelData ? alertCard.modelData.icon : ""
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 20
+                            color: alertCard.modelData ? alertCard.modelData.accent : Theme.accent
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: alertCard.modelData ? alertCard.modelData.title : ""
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontSizeTitle
+                                font.weight: Font.DemiBold
+                                color: Theme.textPrimary
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: alertCard.modelData ? alertCard.modelData.detail : ""
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fontSizeSmall
+                                color: Theme.textSecondary
+                                visible: text.length > 0
+                            }
+                        }
+                    }
                 }
             }
         }
