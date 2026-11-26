@@ -160,8 +160,7 @@ Traditional Linux panels run as separate disconnected bars or widgets. Rushell r
   </tr>
   <tr>
     <td align="center" width="50%">
-      <!-- SCREENSHOT: Wi-Fi Dropdown Panel with Scan & Inline Password Input -->
-      <!-- PLACEHOLDER: Click the Wi-Fi icon on the top bar showing network list and signal meters -->
+      <!-- SCREENSHOT: Native Wi-Fi Control Panel -->
       <img src="docs/screenshots/wifi-panel.png" alt="Wi-Fi Dropdown Panel" width="100%"/>
       <br/>
       <b>Native Wi-Fi Control Panel</b>
@@ -169,13 +168,30 @@ Traditional Linux panels run as separate disconnected bars or widgets. Rushell r
       <i>Interactive network scanner, inline WPA/WPA2 password prompt, and signal bars.</i>
     </td>
     <td align="center" width="50%">
-      <!-- SCREENSHOT: Bluetooth Control Panel with Auto-Media Toggle -->
-      <!-- PLACEHOLDER: Click the Bluetooth icon on the top bar showing paired/available devices -->
+      <!-- SCREENSHOT: Native Bluetooth Control Panel -->
       <img src="docs/screenshots/bluetooth-panel.png" alt="Bluetooth Control Panel" width="100%"/>
       <br/>
       <b>Native Bluetooth Control Panel</b>
       <br/>
       <i>Device pairing, battery telemetry, and "Auto-Resume Media on Connect" toggle.</i>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <!-- SCREENSHOT: Screen Time Quick-Access HUD Dialog -->
+      <img src="docs/screenshots/screentime-dialog.png" alt="Screen Time Dropdown HUD" width="100%"/>
+      <br/>
+      <b>Screen Time Overview HUD</b>
+      <br/>
+      <i>Top bar dropdown with live session counter, stacked usage breakdown bar, and top apps.</i>
+    </td>
+    <td align="center" width="50%">
+      <!-- SCREENSHOT: Screen Time Analytics Dashboard -->
+      <img src="docs/screenshots/screentime-dashboard.png" alt="Screen Time Analytics Dashboard" width="100%"/>
+      <br/>
+      <b>Screen Time Analytics Dashboard</b>
+      <br/>
+      <i>Full-screen glassmorphic dashboard with date filters, nested app/tab trees, and split rules.</i>
     </td>
   </tr>
 </table>
@@ -237,6 +253,14 @@ A clean, floating overlay launcher (`WlrLayer.Overlay`) inspired by macOS Spotli
 - **Auto Sync**: Automatically tracks new `.desktop` files without requiring shell restarts.
 
 ### 4. Screen Time Tracker & Analytics Dashboard (`ScreenTime`)
+
+<div align="center">
+
+| Screen Time HUD Dropdown | Full Analytics Dashboard |
+|:---:|:---:|
+| ![Screen Time HUD](docs/screenshots/screentime-dialog.png) | ![Screen Time Dashboard](docs/screenshots/screentime-dashboard.png) |
+
+</div>
 
 A comprehensive, privacy-respecting active window telemetry daemon and analytics suite backed by a clean 2-table SQLite schema (`logs` and `rules`):
 

@@ -10,6 +10,7 @@ Rushell Screen Time Tracker Daemon & Query CLI.
 
 import argparse
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -43,6 +44,31 @@ APP_PALETTE = [
 OTHERS_COLOR = "#71717A"
 
 DELIMITER_RE = re.compile(r"\s+(?:—|–|-|\||·|::)\s+")
+
+# Matches notification counters, unread message badges, or activity markers
+# e.g.: "(5) WhatsApp", "[12] Discord", "WhatsApp (4)", "(•) Slack", "* Chat"
+LEADING_BADGE_RE = re.compile(r"^(?:[\(\[\{]\s*(?:\d+\+?|[•*·])\s*[\)\]\}]|[*•·])\s*")
+TRAILING_BADGE_RE = re.compile(r"\s*(?:[\(\[\{]\s*(?:\d+\+?|[•*·])\s*[\)\]\}]|[*•·])$")
+
+
+def strip_notification_badges(text: str) -> str:
+    """
+    Strips notification counters and unread badges in brackets/parentheses from titles.
+    Examples:
+      - '(5) WhatsApp' -> 'WhatsApp'
+      - 'WhatsApp (4)' -> 'WhatsApp'
+      - '[12] Discord' -> 'Discord'
+      - '(•) Slack' -> 'Slack'
+    """
+    if not text:
+        return ""
+    s = text.strip()
+    prev = None
+    while s != prev:
+        prev = s
+        s = LEADING_BADGE_RE.sub("", s).strip()
+        s = TRAILING_BADGE_RE.sub("", s).strip()
+    return s or text.strip()
 
 BROWSER_SUFFIXES = {
     "mozilla firefox",
@@ -126,8 +152,9 @@ def is_trailing_app_suffix(segment: str, app_class: str) -> bool:
 def extract_child_name(app_class: str, title: str) -> str:
     """
     Extract nested child name from title by stripping trailing browser/app name
-    and taking the last segment after -, —, or | (or ·, ::).
+    and taking the last segment after -, —, or | (or ·, ::), then stripping notification badges.
     Example: 'Video Name - YouTube — Mozilla Firefox' -> 'YouTube'.
+    Example: '(5) WhatsApp — Mozilla Firefox' -> 'WhatsApp'.
     """
     clean_title = (title or "").strip()
     clean_class = (app_class or "").strip() or "Desktop"
@@ -136,12 +163,15 @@ def extract_child_name(app_class: str, title: str) -> str:
 
     parts = [p.strip() for p in DELIMITER_RE.split(clean_title) if p.strip()]
     if len(parts) <= 1:
-        return clean_title
+        extracted = strip_notification_badges(clean_title)
+        return extracted or clean_title
 
     if len(parts) >= 2 and is_trailing_app_suffix(parts[-1], clean_class):
         parts = parts[:-1]
 
-    return parts[-1] if parts else clean_title
+    raw_child = parts[-1] if parts else clean_title
+    extracted = strip_notification_badges(raw_child)
+    return extracted or raw_child
 
 
 def init_db(db_path: str) -> sqlite3.Connection:
@@ -243,9 +273,16 @@ class ScreenTimeStore:
                 (app_class, initial_title, title, start_ts, duration),
             )
 
-    def _pause_active_locked(self, now: int) -> None:
+    def _pause_active_locked(
+        self, now: int, now_mono: Optional[float] = None, use_wall_clock: bool = False
+    ) -> None:
         if self.active_entry is not None:
-            dur = max(0, now - self.active_entry["start_ts"])
+            mono_start = self.active_entry.get("mono_start")
+            if not use_wall_clock and mono_start is not None:
+                m_now = time.monotonic() if now_mono is None else now_mono
+                dur = max(0, int(m_now - mono_start))
+            else:
+                dur = max(0, now - self.active_entry["start_ts"])
             self._write_log_locked(
                 self.active_entry["class"],
                 self.active_entry["initial_title"],
@@ -258,10 +295,13 @@ class ScreenTimeStore:
 
     def set_locked(self, locked: bool, now_ts: Optional[int] = None) -> Dict[str, Any]:
         now = int(time.time()) if now_ts is None else int(now_ts)
+        now_mono = time.monotonic()
         with self.lock:
             self.is_locked = bool(locked)
             if self.is_locked:
-                self._pause_active_locked(now)
+                self._pause_active_locked(
+                    now, now_mono=now_mono, use_wall_clock=(now_ts is not None)
+                )
                 return {"locked": True}
 
         # Unlocked: resume timing the currently focused window
@@ -277,7 +317,9 @@ class ScreenTimeStore:
         addr: str = "",
         now_ts: Optional[int] = None,
     ) -> None:
+        use_wall = now_ts is not None
         now = int(time.time()) if now_ts is None else int(now_ts)
+        now_mono = time.monotonic()
         cls = (new_class or "").strip() or "Desktop"
         init_ttl = (new_initial_title or "").strip()
         ttl = (new_title or "").strip()
@@ -294,7 +336,11 @@ class ScreenTimeStore:
                 ):
                     self.active_addr = norm_addr
                     return
-                dur = max(0, now - self.active_entry["start_ts"])
+                mono_start = self.active_entry.get("mono_start")
+                if not use_wall and mono_start is not None:
+                    dur = max(0, int(now_mono - mono_start))
+                else:
+                    dur = max(0, now - self.active_entry["start_ts"])
                 self._write_log_locked(
                     self.active_entry["class"],
                     self.active_entry["initial_title"],
@@ -310,6 +356,7 @@ class ScreenTimeStore:
                 "initial_title": init_ttl,
                 "title": ttl,
                 "start_ts": now,
+                "mono_start": None if use_wall else now_mono,
             }
 
     def on_title_change(
@@ -332,8 +379,11 @@ class ScreenTimeStore:
 
     def pause_active(self, now_ts: Optional[int] = None) -> None:
         now = int(time.time()) if now_ts is None else int(now_ts)
+        now_mono = time.monotonic()
         with self.lock:
-            self._pause_active_locked(now)
+            self._pause_active_locked(
+                now, now_mono=now_mono, use_wall_clock=(now_ts is not None)
+            )
 
     def list_rules_locked(self) -> List[Dict[str, Any]]:
         rows = self.conn.execute(
@@ -379,8 +429,12 @@ class ScreenTimeStore:
 
         combined: List[Tuple[str, str, str, int, int]] = list(rows)
         if self.active_entry is not None:
-            now = int(time.time())
-            live_dur = max(0, now - self.active_entry["start_ts"])
+            mono_start = self.active_entry.get("mono_start")
+            if mono_start is not None:
+                live_dur = max(0, int(time.monotonic() - mono_start))
+            else:
+                now = int(time.time())
+                live_dur = max(0, now - self.active_entry["start_ts"])
             if live_dur > 0:
                 combined.append(
                     (
@@ -463,7 +517,8 @@ class ScreenTimeStore:
                             "rule": matched,
                             "source_class": d_cls,
                         }
-                    child_name = d_ttl or d_init or d_cls
+                    raw_child = d_ttl or d_init or d_cls
+                    child_name = strip_notification_badges(raw_child) or raw_child
                 else:
                     g_key = ("class", d_cls)
                     if g_key not in group_meta:
@@ -936,6 +991,20 @@ def query_daemon_or_db(
 
 
 def run_daemon(db_path: str, sock_path: str) -> int:
+    lock_path = f"{sock_path}.lock"
+    lock_dir = os.path.dirname(lock_path)
+    if lock_dir:
+        os.makedirs(lock_dir, exist_ok=True)
+    lock_fd = open(lock_path, "w")
+    try:
+        fcntl.flock(lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock_fd.close()
+        print("screentime_daemon is already running", file=sys.stderr)
+        return 0
+    lock_fd.write(f"{os.getpid()}\n")
+    lock_fd.flush()
+
     store = ScreenTimeStore(db_path)
     stop_event = threading.Event()
 
@@ -959,6 +1028,11 @@ def run_daemon(db_path: str, sock_path: str) -> int:
     finally:
         stop_event.set()
         store.close()
+        try:
+            fcntl.flock(lock_fd.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        lock_fd.close()
     return 0
 
 
