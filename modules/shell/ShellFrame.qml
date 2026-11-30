@@ -23,6 +23,7 @@ PanelWindow {
     property bool keepAwake: false
     property bool manualKeepAwake: false
     property bool autoKeepAwake: false
+    property bool oskOpen: false
     property bool actionCenterOpen: false
     readonly property int actionCenterWidth: 360
     property real rightEdgeWidth: actionCenterOpen ? (Theme.frameEdgeWidth + actionCenterWidth) : Theme.frameEdgeWidth
@@ -365,6 +366,7 @@ PanelWindow {
     signal togglePower()
     signal toggleKeepAwake()
     signal openScreenTimeDashboard()
+    signal toggleOsk()
 
     // Wayland idle inhibitor (idle-inhibit-unstable-v1) active during Keep Awake or video playback
     IdleInhibitor {
@@ -841,6 +843,8 @@ PanelWindow {
         camActive: privacyMonitor.camActive
         micActive: privacyMonitor.micActive
         isRecording: frameWindow.isRecording
+        oskOpen: frameWindow.oskOpen
+        onToggleOsk: frameWindow.toggleOsk()
         onToggleActionCenter: {
             frameWindow.activeDropdown = "";
             frameWindow.actionCenterOpen = !frameWindow.actionCenterOpen;
@@ -981,6 +985,7 @@ PanelWindow {
                         color: notifCardMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.04)
                         border.color: Theme.outlineVariant
                         border.width: 1
+                        clip: true
 
                         Behavior on color { ColorAnimation { duration: 140 } }
 
@@ -1053,12 +1058,16 @@ PanelWindow {
 
                             ColumnLayout {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 spacing: 2
 
                                 RowLayout {
                                     Layout.fillWidth: true
 
                                     Text {
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 0
+                                        elide: Text.ElideRight
                                         text: (notifToastCard.modelData && notifToastCard.modelData.notif)
                                             ? notifToastCard.modelData.notif.appName
                                             : ""
@@ -1067,8 +1076,6 @@ PanelWindow {
                                         font.weight: Font.DemiBold
                                         color: Theme.accent
                                     }
-
-                                    Item { Layout.fillWidth: true }
 
                                     Text {
                                         text: "✕"
@@ -1089,6 +1096,7 @@ PanelWindow {
 
                                 Text {
                                     Layout.fillWidth: true
+                                    Layout.preferredWidth: 0
                                     elide: Text.ElideRight
                                     text: (notifToastCard.modelData && notifToastCard.modelData.notif)
                                         ? notifToastCard.modelData.notif.summary
@@ -1101,6 +1109,9 @@ PanelWindow {
 
                                 Text {
                                     Layout.fillWidth: true
+                                    Layout.preferredWidth: 0
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 3
                                     elide: Text.ElideRight
                                     text: (notifToastCard.modelData && notifToastCard.modelData.notif)
                                         ? notifToastCard.modelData.notif.body

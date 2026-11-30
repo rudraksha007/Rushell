@@ -155,11 +155,12 @@ Item {
                 required property int index
 
                 width: notifListView.width
-                implicitHeight: itemLayout.implicitHeight + 16
+                implicitHeight: itemLayout.implicitHeight + 20
                 radius: Theme.cornerRadius
                 color: notifMouseArea.containsMouse ? Theme.bgHover : Theme.bgElevated
                 border.color: notifMouseArea.containsMouse ? Theme.accent : Theme.outlineVariant
                 border.width: 1
+                clip: true
 
                 Behavior on border.color { ColorAnimation { duration: 150 } }
                 Behavior on color { ColorAnimation { duration: 150 } }
@@ -199,20 +200,22 @@ Item {
 
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         spacing: 3
 
                         RowLayout {
                             Layout.fillWidth: true
 
                             Text {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 0
+                                elide: Text.ElideRight
                                 text: notifItem.modelData ? notifItem.modelData.appName : ""
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 10
                                 font.weight: Font.DemiBold
                                 color: Theme.primary
                             }
-
-                            Item { Layout.fillWidth: true }
 
                             Text {
                                 text: "✕"
@@ -233,6 +236,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 0
                             elide: Text.ElideRight
                             text: notifItem.modelData ? notifItem.modelData.summary : ""
                             font.family: Theme.fontFamily
@@ -243,6 +247,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 0
                             wrapMode: Text.Wrap
                             maximumLineCount: 2
                             elide: Text.ElideRight

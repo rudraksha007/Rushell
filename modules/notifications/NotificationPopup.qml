@@ -20,7 +20,7 @@ WlrLayershell {
     }
 
     width: 360
-    height: 120
+    height: Math.max(120, Theme.barHeight + 12 + card.implicitHeight + 12)
     layer: WlrLayer.Overlay
     exclusiveZone: -1 // Do not trigger window resize
     keyboardFocus: WlrKeyboardFocus.None
@@ -87,11 +87,12 @@ WlrLayershell {
             rightMargin: Theme.frameEdgeWidth + 12
         }
         width: 340
-        implicitHeight: popupContent.implicitHeight + 20
+        implicitHeight: popupContent.implicitHeight + 24
         radius: Theme.cornerRadius * 1.2
         color: Theme.glassSurface
         border.color: Theme.glassBorder
         border.width: 1
+        clip: true
 
         // Subtle glass sheen overlay
         Rectangle {
@@ -151,20 +152,22 @@ WlrLayershell {
             // Text Info
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: 3
 
                 RowLayout {
                     Layout.fillWidth: true
 
                     Text {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0
+                        elide: Text.ElideRight
                         text: popupWindow.currentNotification ? popupWindow.currentNotification.appName : ""
                         font.family: Theme.fontFamily
                         font.pixelSize: 10
                         font.weight: Font.DemiBold
                         color: Theme.accent
                     }
-
-                    Item { Layout.fillWidth: true }
 
                     Text {
                         text: "✕"
@@ -181,6 +184,7 @@ WlrLayershell {
 
                 Text {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
                     elide: Text.ElideRight
                     text: popupWindow.currentNotification ? popupWindow.currentNotification.summary : ""
                     font.family: Theme.fontFamily
@@ -191,6 +195,7 @@ WlrLayershell {
 
                 Text {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight

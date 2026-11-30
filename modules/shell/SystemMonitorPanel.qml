@@ -11,6 +11,7 @@ Item {
     property real cpuPct: 0.0
     property real ramPct: 0.0
     property real gpuPct: 0.0
+    property real diskPct: 0.0
     property int cpuTemp: 0
     property int gpuTemp: 0
     property real netDownBps: 0
@@ -19,6 +20,7 @@ Item {
     property string cpuName: "CPU"
     property string gpuName: "GPU"
     property string ramDetail: "0.0 / 0.0 GB"
+    property string diskDetail: "0.0 / 0.0 GB"
     property string hoveredDetail: ""
     readonly property int desiredHeight: contentCol.implicitHeight + 28
 
@@ -76,7 +78,8 @@ Item {
             "if [ \"$n\" = \"k10temp\" ] || [ \"$n\" = \"coretemp\" ]; then t=$(cat \"$d/temp1_input\" 2>/dev/null); [ -n \"$t\" ] && ct=$((t/1000)); fi; " +
             "if [ \"$n\" = \"amdgpu\" ]; then t=$(cat \"$d/temp1_input\" 2>/dev/null); [ -n \"$t\" ] && [ $((t/1000)) -gt \"$gt\" ] && gt=$((t/1000)); fi; " +
             "done; echo \"TEMP $ct $gt\"; " +
-            "awk 'NR>2 {gsub(/:/,\" \",$0); if($1!=\"lo\"){rx+=$2; tx+=$10}} END {printf \"NET %.0f %.0f\\n\", rx, tx}' /proc/net/dev"
+            "awk 'NR>2 {gsub(/:/,\" \",$0); if($1!=\"lo\"){rx+=$2; tx+=$10}} END {printf \"NET %.0f %.0f\\n\", rx, tx}' /proc/net/dev; " +
+            "df -Pk / | awk 'NR==2{t=$(NF-4); u=$(NF-3); if(t>0) printf \"DISK %.3f %.1f %.1f\\n\", u/t, u/1048576, t/1048576}'"
         ]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -98,6 +101,9 @@ Item {
                         sysmon.ramDetail = parts[2] + " / " + parts[3] + " GB";
                     } else if (parts[0] === "GPU" && parts.length >= 2) {
                         sysmon.gpuPct = Math.max(0, Math.min(1, parseFloat(parts[1]) / 100.0));
+                    } else if (parts[0] === "DISK" && parts.length >= 4) {
+                        sysmon.diskPct = Math.max(0, Math.min(1, parseFloat(parts[1])));
+                        sysmon.diskDetail = parts[2] + " / " + parts[3] + " GB";
                     } else if (parts[0] === "TEMP" && parts.length >= 3) {
                         sysmon.cpuTemp = parseInt(parts[1]) || 0;
                         sysmon.gpuTemp = parseInt(parts[2]) || 0;
@@ -306,7 +312,86 @@ Item {
             }
         }
 
-        // 3. Vertical metric rectangles in a RowLayout (fixed height so hover detail expands the frame instead)
+        // 3. Disk Usage Progress Bar
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: diskCol.implicitHeight + 20
+            radius: 14
+            color: Theme.bgElevated
+            border.color: diskMouse.containsMouse ? Theme.yellow : Theme.outlineVariant
+            border.width: 1
+
+            ColumnLayout {
+                id: diskCol
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                    leftMargin: 16
+                    rightMargin: 16
+                }
+                spacing: 7
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Text {
+                        text: "󰋊"
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 16
+                        color: Theme.yellow
+                    }
+
+                    Text {
+                        text: "DISK (/)"
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                        color: Theme.textSecondary
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Text {
+                        text: sysmon.diskDetail + " (" + Math.round(sysmon.diskPct * 100) + "%)"
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        font.bold: true
+                        color: Theme.textPrimary
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 7
+                    radius: 3.5
+                    color: Qt.rgba(1, 1, 1, 0.08)
+                    clip: true
+
+                    Rectangle {
+                        anchors {
+                            left: parent.left
+                            top: parent.top
+                            bottom: parent.bottom
+                        }
+                        width: Math.max(0, parent.width * sysmon.diskPct)
+                        radius: 3.5
+                        color: Theme.yellow
+                        Behavior on width { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+                    }
+                }
+            }
+
+            MouseArea {
+                id: diskMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                onEntered: sysmon.hoveredDetail = "Disk (/): " + sysmon.diskDetail
+                onExited: if (sysmon.hoveredDetail.startsWith("Disk (/):")) sysmon.hoveredDetail = ""
+            }
+        }
+
+        // 4. Vertical metric rectangles in a RowLayout (fixed height so hover detail expands the frame instead)
         RowLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: 170

@@ -1,0 +1,3 @@
+module modules.tasks
+singleton TasksService 1.0 TasksService.qml
+GoogleTasksWidget 1.0 GoogleTasksWidget.qml

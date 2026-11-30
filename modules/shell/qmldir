@@ -1,6 +1,5 @@
 module modules.shell
 BluetoothPanel 1.0 BluetoothPanel.qml
-Clock 1.0 Clock.qml
 ShellAlertMonitor 1.0 ShellAlertMonitor.qml
 ShellFrame 1.0 ShellFrame.qml
 SystemMonitorPanel 1.0 SystemMonitorPanel.qml
@@ -10,3 +9,4 @@ PrivacyPanel 1.0 PrivacyPanel.qml
 MediaMonitor 1.0 MediaMonitor.qml
 MediaPanel 1.0 MediaPanel.qml
 PowerDialog 1.0 PowerDialog.qml
+OnScreenKeyboard 1.0 OnScreenKeyboard.qml

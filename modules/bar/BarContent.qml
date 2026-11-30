@@ -13,6 +13,7 @@ Item {
     property bool camActive: false
     property bool micActive: false
     property bool isRecording: false
+    property bool oskOpen: false
     signal toggleActionCenter()
     signal toggleWifi()
     signal toggleBluetooth()
@@ -21,6 +22,7 @@ Item {
     signal toggleRecording()
     signal togglePower()
     signal toggleScreenTime()
+    signal toggleOsk()
 
     implicitHeight: Theme.barHeight
 
@@ -325,6 +327,35 @@ Item {
 
             Tray {
                 id: systemTray
+            }
+
+            // On-Screen Keyboard toggle button
+            Rectangle {
+                id: oskBtn
+                implicitWidth: 34
+                implicitHeight: 30
+                radius: 10
+                color: barContent.oskOpen
+                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                    : (oskBtnMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent")
+                border.color: barContent.oskOpen ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.45) : "transparent"
+                border.width: 1
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "󰌌"
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 20
+                    color: (barContent.oskOpen || oskBtnMouse.containsMouse) ? Theme.accent : Theme.textPrimary
+                }
+
+                MouseArea {
+                    id: oskBtnMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: barContent.toggleOsk()
+                }
             }
 
             NotificationButton {

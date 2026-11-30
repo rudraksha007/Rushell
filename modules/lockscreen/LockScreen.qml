@@ -6,40 +6,19 @@ import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pam
 import Quickshell.Wayland
-import Quickshell.Widgets
 import ".."
 import "../shell"
 
-// Wayland session lock screen with Clock, PAM password login, and Media Controls + Seek
+// Wayland session lock screen with LOOI robot eyes, Top-Left Clock, PAM password login, and Media Controls
 Item {
     id: root
 
     property bool locked: false
     property bool contentVisible: false
-    property string avatarUrl: ""
     readonly property string currentUser: Quickshell.env("USER") || "user"
-
-    Process {
-        id: avatarLookupProc
-        running: true
-        command: [
-            "sh", "-c",
-            "for f in \"$1\"/user.*; do [ -f \"$f\" ] && printf 'file://%s' \"$f\" && break; done",
-            "sh", (Quickshell.env("HOME") || "") + "/Pictures"
-        ]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                let url = (text || "").trim();
-                if (url.length > 0) {
-                    root.avatarUrl = url;
-                }
-            }
-        }
-    }
 
     function lock(): void {
         unlockTimer.stop();
-        if (!avatarLookupProc.running) avatarLookupProc.running = true;
         locked = true;
         contentVisible = true;
     }
@@ -209,12 +188,14 @@ Item {
                     if (result === PamResult.Success) {
                         passwordInput.text = "";
                         lockSurface.errorMessage = "";
+                        looiEyes.reactAuthSuccess();
                         root.unlock();
                     } else {
                         passwordInput.text = "";
                         lockSurface.errorMessage = pam.message && pam.message.length > 0
                             ? pam.message
                             : "Incorrect password";
+                        looiEyes.reactAuthError();
                         shakeAnim.restart();
                         passwordInput.forceActiveFocus();
                     }
@@ -224,6 +205,7 @@ Item {
                     lockSurface.authenticating = false;
                     lockSurface.pendingPassword = "";
                     lockSurface.errorMessage = "Authentication error";
+                    looiEyes.reactAuthError();
                     shakeAnim.restart();
                 }
             }
@@ -237,13 +219,6 @@ Item {
                 opacity: root.contentVisible ? 1.0 : 0.0
                 Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.InOutCubic } }
 
-                // Absorb all pointer events on the lock background and keep focus on password input
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.AllButtons
-                    onPressed: passwordInput.forceActiveFocus()
-                }
-
                 // Subtle ambient gradient
                 Rectangle {
                     anchors.fill: parent
@@ -254,32 +229,66 @@ Item {
                     }
                 }
 
-                // 1. Top-Center Clock Widget
+                // Full-screen LOOI Robot Eyes
+                LooiEyes {
+                    id: looiEyes
+                    anchors.fill: parent
+                    active: root.locked && root.contentVisible
+                }
+
+                Timer {
+                    id: pointerIdleTimer
+                    interval: 2000
+                    repeat: false
+                    onTriggered: looiEyes.pointerTracking = false
+                }
+
+                // Absorb pointer events on background, track subtle gaze, and keep focus on password input
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.AllButtons
+                    hoverEnabled: true
+                    onPressed: {
+                        passwordInput.forceActiveFocus();
+                        looiEyes.triggerBlink(false);
+                    }
+                    onPositionChanged: mouse => {
+                        if (passwordInput.text.length > 0) return;
+                        looiEyes.pointerTracking = true;
+                        let nx = (mouse.x / Math.max(1, width) - 0.5) * 1.5;
+                        let ny = (mouse.y / Math.max(1, height) - 0.5) * 1.1;
+                        looiEyes.lookAt(nx, ny);
+                        pointerIdleTimer.restart();
+                    }
+                }
+
+                // 1. Top-Left Clock + Weather Widget
                 ColumnLayout {
                     anchors {
                         top: parent.top
-                        topMargin: 72
-                        horizontalCenter: parent.horizontalCenter
+                        topMargin: 44
+                        left: parent.left
+                        leftMargin: 52
                     }
-                    spacing: 10
+                    spacing: 8
 
                     RowLayout {
-                        Layout.alignment: Qt.AlignHCenter
+                        Layout.alignment: Qt.AlignLeft
                         spacing: 10
 
                         Text {
                             text: Qt.formatDate(clock.date, "dddd").toUpperCase()
                             color: Theme.accent
                             font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: 12
                             font.weight: Font.Bold
-                            font.letterSpacing: 2.6
+                            font.letterSpacing: 2.4
                         }
 
                         Rectangle {
-                            implicitWidth: datePillText.implicitWidth + 16
-                            implicitHeight: datePillText.implicitHeight + 8
-                            radius: 10
+                            implicitWidth: datePillText.implicitWidth + 14
+                            implicitHeight: datePillText.implicitHeight + 6
+                            radius: 9
                             color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
                             border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.30)
                             border.width: 1
@@ -290,21 +299,21 @@ Item {
                                 text: Qt.formatDate(clock.date, "MMM dd")
                                 color: Theme.textPrimary
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: 11
                                 font.weight: Font.DemiBold
                             }
                         }
                     }
 
                     RowLayout {
-                        Layout.alignment: Qt.AlignHCenter
-                        spacing: 4
+                        Layout.alignment: Qt.AlignLeft
+                        spacing: 3
 
                         Text {
                             text: Qt.formatTime(clock.date, "hh")
                             color: Theme.textPrimary
                             font.family: Theme.fontFamily
-                            font.pixelSize: 84
+                            font.pixelSize: 64
                             font.weight: Font.Bold
                             font.letterSpacing: -2
                             font.features: { "tnum": 1 }
@@ -314,10 +323,10 @@ Item {
                             text: ":"
                             color: Theme.accent
                             font.family: Theme.fontFamily
-                            font.pixelSize: 76
+                            font.pixelSize: 58
                             font.weight: Font.Light
                             opacity: (clock.date.getSeconds() % 2 === 0) ? 0.95 : 0.35
-                            Layout.bottomMargin: 8
+                            Layout.bottomMargin: 6
                             Behavior on opacity { NumberAnimation { duration: 250 } }
                         }
 
@@ -325,7 +334,7 @@ Item {
                             text: Qt.formatTime(clock.date, "mm")
                             color: Theme.textPrimary
                             font.family: Theme.fontFamily
-                            font.pixelSize: 84
+                            font.pixelSize: 64
                             font.weight: Font.Light
                             font.letterSpacing: -2
                             font.features: { "tnum": 1 }
@@ -334,23 +343,23 @@ Item {
                         Text {
                             Layout.leftMargin: 6
                             Layout.alignment: Qt.AlignBottom
-                            Layout.bottomMargin: 16
+                            Layout.bottomMargin: 12
                             text: Qt.formatTime(clock.date, "AP")
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
-                            font.pixelSize: 16
+                            font.pixelSize: 14
                             font.weight: Font.Bold
                             font.letterSpacing: 1.2
                         }
                     }
 
-                    // Weather Pill below Lock Screen Clock
+                    // Weather Pill below Top-Left Clock
                     Rectangle {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.topMargin: 4
-                        implicitWidth: lockWeatherRow.implicitWidth + 24
-                        implicitHeight: lockWeatherRow.implicitHeight + 12
-                        radius: 14
+                        Layout.alignment: Qt.AlignLeft
+                        Layout.topMargin: 2
+                        implicitWidth: lockWeatherRow.implicitWidth + 20
+                        implicitHeight: lockWeatherRow.implicitHeight + 10
+                        radius: 12
                         color: Theme.glassSurface
                         border.color: Theme.glassBorder
                         border.width: 1
@@ -358,20 +367,20 @@ Item {
                         RowLayout {
                             id: lockWeatherRow
                             anchors.centerIn: parent
-                            spacing: 8
+                            spacing: 7
 
                             Text {
                                 text: Weather.icon
                                 color: Theme.accent
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 17
+                                font.pixelSize: 15
                             }
 
                             Text {
                                 text: Weather.loaded ? (Weather.tempC + "°C") : "--°C"
                                 color: Theme.textPrimary
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 14
+                                font.pixelSize: 13
                                 font.weight: Font.Bold
                             }
 
@@ -381,23 +390,29 @@ Item {
                                     : Weather.condition
                                 color: Theme.textSecondary
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font.pixelSize: 11
                                 font.weight: Font.Medium
                             }
                         }
                     }
                 }
 
-                // 2. Center User + Password Login Card
+                // 2. Compact Lower-Center Password Pill (keeps center open for LOOI eyes)
                 Rectangle {
                     id: loginCard
-                    anchors.centerIn: parent
-                    width: 340
-                    implicitHeight: loginCol.implicitHeight + 44
-                    radius: 24
+                    anchors {
+                        horizontalCenter: parent.horizontalCenter
+                        bottom: parent.bottom
+                        bottomMargin: mediaCard.visible ? (mediaCard.height + 68) : 52
+                    }
+                    width: 292
+                    implicitHeight: loginCol.implicitHeight + 20
+                    radius: 20
                     color: Theme.glassSurface
                     border.color: lockSurface.errorMessage.length > 0 ? Theme.red : Theme.glassBorder
                     border.width: 1
+
+                    Behavior on anchors.bottomMargin { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
                     property real shakeOffset: 0
                     transform: Translate { x: loginCard.shakeOffset }
@@ -417,51 +432,14 @@ Item {
                             top: parent.top
                             left: parent.left
                             right: parent.right
-                            margins: 22
+                            margins: 10
                         }
-                        spacing: 14
-
-                        // User avatar + name
-                        ClippingRectangle {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 154
-                            Layout.preferredHeight: 154
-                            radius: 77
-                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
-                            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40)
-                            border.width: 1
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "󰀄"
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 44
-                                color: Theme.accent
-                                visible: avatarImg.status !== Image.Ready
-                            }
-
-                            Image {
-                                id: avatarImg
-                                anchors.fill: parent
-                                source: root.avatarUrl
-                                fillMode: Image.PreserveAspectCrop
-                                visible: status === Image.Ready
-                            }
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: root.currentUser
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 16
-                            font.weight: Font.DemiBold
-                            color: Theme.textPrimary
-                        }
+                        spacing: 8
 
                         // Password input pill
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 44
+                            Layout.preferredHeight: 40
                             radius: 14
                             color: Theme.bgElevated
                             border.color: passwordInput.activeFocus ? Theme.accent : Theme.outlineVariant
@@ -470,21 +448,22 @@ Item {
                             RowLayout {
                                 anchors {
                                     fill: parent
-                                    leftMargin: 14
-                                    rightMargin: 8
+                                    leftMargin: 12
+                                    rightMargin: 6
                                 }
-                                spacing: 8
+                                spacing: 6
 
                                 TextInput {
                                     id: passwordInput
                                     Layout.fillWidth: true
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 14
+                                    font.pixelSize: 13
                                     color: Theme.textPrimary
                                     echoMode: lockSurface.showPassword ? TextInput.Normal : TextInput.Password
                                     passwordCharacter: "•"
                                     clip: true
                                     enabled: !lockSurface.authenticating
+                                    onTextChanged: looiEyes.reactTyping(text.length > 0)
                                     Keys.onReturnPressed: lockSurface.submitPassword()
                                     Keys.onEnterPressed: lockSurface.submitPassword()
 

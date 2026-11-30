@@ -12,6 +12,7 @@ import "modules/shell/launcher"
 import "modules/lockscreen"
 import "modules/wallpaper"
 import "modules/screentime"
+import "modules/tasks"
 
 ShellRoot {
     id: root
@@ -155,15 +156,15 @@ ShellRoot {
         imageSupported: true
     }
 
-    // Desktop clock on the bottom layer (visible only over wallpaper)
+    // Desktop Google Tasks widget on the bottom layer (visible only over wallpaper)
     Variants {
         model: Quickshell.screens
 
         delegate: Component {
-            Clock {
-                id: desktopClock
+            GoogleTasksWidget {
+                id: desktopTasks
                 required property var modelData
-                screen: desktopClock.modelData
+                screen: desktopTasks.modelData
             }
         }
     }
@@ -192,6 +193,11 @@ ShellRoot {
         id: powerDialog
     }
 
+    // Windows-style On-Screen Keyboard & Scrollable Emoji Overlay
+    OnScreenKeyboard {
+        id: onScreenKeyboard
+    }
+
     // Full-screen Screen Time Dashboard (lazy-loaded 7 days at a time)
     ScreenTimeDashboard {
         id: screenTimeDashboard
@@ -207,6 +213,7 @@ ShellRoot {
                 wallpaperPicker.closePicker();
                 powerDialog.close();
                 screenTimeDashboard.close();
+                onScreenKeyboard.close();
             }
         }
     }
@@ -298,6 +305,37 @@ ShellRoot {
 
         function toggle(): void {
             if (!lockScreen.locked) wallpaperPicker.toggle()
+        }
+    }
+
+    // Hyprland Global Shortcut for On-Screen Keyboard
+    // qmllint disable unresolved-type
+    GlobalShortcut {
+        name: "onscreen-keyboard"
+        description: "Toggle on-screen keyboard"
+        onPressed: {
+            if (!lockScreen.locked) onScreenKeyboard.toggle()
+        }
+    }
+
+    // IPC Handler for On-Screen Keyboard (`quickshell ipc call osk toggle|open|close|toggleEmoji`)
+    IpcHandler {
+        target: "osk"
+
+        function toggle(): void {
+            if (!lockScreen.locked) onScreenKeyboard.toggle()
+        }
+
+        function open(): void {
+            if (!lockScreen.locked) onScreenKeyboard.open("keyboard")
+        }
+
+        function close(): void {
+            onScreenKeyboard.close()
+        }
+
+        function toggleEmoji(): void {
+            if (!lockScreen.locked) onScreenKeyboard.toggleEmoji()
         }
     }
 
@@ -412,12 +450,14 @@ ShellRoot {
                 keepAwake: root.keepAwake
                 manualKeepAwake: root.manualKeepAwake
                 autoKeepAwake: root.autoKeepAwake
+                oskOpen: onScreenKeyboard.isOpen
                 onToggleDnd: root.dndEnabled = !root.dndEnabled
                 onToggleRecording: root.toggleRecording()
                 onToggleKeepAwake: root.manualKeepAwake = !root.manualKeepAwake
                 onSyncRecording: if (!recorderSyncProc.running) recorderSyncProc.running = true
                 onTogglePower: if (!lockScreen.locked) powerDialog.toggle()
                 onOpenScreenTimeDashboard: if (!lockScreen.locked) screenTimeDashboard.open()
+                onToggleOsk: if (!lockScreen.locked) onScreenKeyboard.toggle()
             }
         }
     }

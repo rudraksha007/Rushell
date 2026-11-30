@@ -1,2 +1,3 @@
 module modules.lockscreen
 LockScreen 1.0 LockScreen.qml
+LooiEyes 1.0 LooiEyes.qml
