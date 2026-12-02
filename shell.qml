@@ -165,8 +165,14 @@ ShellRoot {
                 id: desktopTasks
                 required property var modelData
                 screen: desktopTasks.modelData
+                onOpenFullApp: if (!lockScreen.locked) tasksApp.open()
             }
         }
+    }
+
+    // Floating Full Google Tasks App Overlay
+    GoogleTasksApp {
+        id: tasksApp
     }
 
     // Wallpaper controller with transitions using awww
@@ -214,6 +220,7 @@ ShellRoot {
                 powerDialog.close();
                 screenTimeDashboard.close();
                 onScreenKeyboard.close();
+                tasksApp.close();
             }
         }
     }
@@ -305,6 +312,23 @@ ShellRoot {
 
         function toggle(): void {
             if (!lockScreen.locked) wallpaperPicker.toggle()
+        }
+    }
+
+    // IPC Handler for Google Tasks App (`quickshell ipc call tasks open|close|toggle`)
+    IpcHandler {
+        target: "tasks"
+
+        function toggle(): void {
+            if (!lockScreen.locked) tasksApp.toggle()
+        }
+
+        function open(): void {
+            if (!lockScreen.locked) tasksApp.open()
+        }
+
+        function close(): void {
+            tasksApp.close()
         }
     }
 
@@ -458,6 +482,7 @@ ShellRoot {
                 onTogglePower: if (!lockScreen.locked) powerDialog.toggle()
                 onOpenScreenTimeDashboard: if (!lockScreen.locked) screenTimeDashboard.open()
                 onToggleOsk: if (!lockScreen.locked) onScreenKeyboard.toggle()
+                onOpenTasksApp: if (!lockScreen.locked) tasksApp.open()
             }
         }
     }

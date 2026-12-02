@@ -14,6 +14,7 @@ Item {
     property bool micActive: false
     property bool isRecording: false
     property bool oskOpen: false
+    property bool calendarOpen: false
     signal toggleActionCenter()
     signal toggleWifi()
     signal toggleBluetooth()
@@ -23,6 +24,7 @@ Item {
     signal togglePower()
     signal toggleScreenTime()
     signal toggleOsk()
+    signal toggleCalendar()
 
     implicitHeight: Theme.barHeight
 
@@ -87,19 +89,29 @@ Item {
         }
     }
 
-    // 2. CENTER: Futuristic macOS-style Clock pill
+    // 2. CENTER: Futuristic macOS-style Clock pill (click to open Calendar)
     Rectangle {
         anchors.centerIn: parent
         implicitWidth: clockWidget.implicitWidth + 28
         implicitHeight: 30
         radius: 15
-        color: Qt.rgba(1, 1, 1, 0.06)
-        border.color: Qt.rgba(1, 1, 1, 0.11)
+        color: barContent.calendarOpen
+            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+            : (clockMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(1, 1, 1, 0.06))
+        border.color: barContent.calendarOpen ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5) : Qt.rgba(1, 1, 1, 0.11)
         border.width: 1
 
         ClockWidget {
             id: clockWidget
             anchors.centerIn: parent
+        }
+
+        MouseArea {
+            id: clockMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: barContent.toggleCalendar()
         }
     }
 

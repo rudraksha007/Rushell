@@ -13,6 +13,7 @@ QtObject {
     property var lists: []
     property string selectedListId: ""
     property var tasks: []
+    property var calendarEvents: []
     property string lastSync: ""
     property string errorMessage: ""
 
@@ -34,6 +35,7 @@ QtObject {
             if (data.lists !== undefined) lists = data.lists || [];
             if (data.selected_list !== undefined) selectedListId = String(data.selected_list || "");
             if (data.tasks !== undefined) tasks = data.tasks || [];
+            if (data.events !== undefined) calendarEvents = data.events || [];
             if (data.last_sync !== undefined) lastSync = String(data.last_sync || "");
             errorMessage = data.error ? String(data.error) : "";
         } catch (e) {

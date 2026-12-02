@@ -1,3 +1,5 @@
 module modules.tasks
 singleton TasksService 1.0 TasksService.qml
 GoogleTasksWidget 1.0 GoogleTasksWidget.qml
+GoogleTasksApp 1.0 GoogleTasksApp.qml
+CalendarPanel 1.0 CalendarPanel.qml

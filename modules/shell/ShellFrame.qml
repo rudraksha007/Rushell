@@ -11,6 +11,7 @@ import ".."
 import "../bar"
 import "../notifications"
 import "../screentime"
+import "../tasks"
 
 // Main screen-edge hollow frame with embedded top bar and expandable right edge
 // qmllint disable uncreatable-type
@@ -258,12 +259,18 @@ PanelWindow {
         osdHideTimer.restart();
     }
 
-    // Expanding top-middle Privacy Notch state (new Camera / Microphone access alert)
+    // Expanding top-middle Notch state (Calendar popup OR Camera/Mic access alert)
+    property bool calendarOpen: false
     property bool privacyNotchOpen: false
-    readonly property int privacyNotchW: 280
-    property real privacyNotchH: privacyNotchOpen ? 44 : 0
+    property real privacyNotchW: calendarOpen ? calendarPanel.desiredWidth : 280
+    property real privacyNotchH: calendarOpen ? calendarPanel.desiredHeight : (privacyNotchOpen ? 44 : 0)
     property string privacyNotchDevice: ""
     property string privacyNotchApp: ""
+
+    Behavior on privacyNotchW {
+        enabled: frameWindow.privacyNotchH > 1
+        NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
+    }
 
     Behavior on privacyNotchH {
         NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
@@ -301,13 +308,14 @@ PanelWindow {
     }
     readonly property real feedbackIntensity: isBlinking ? blinkIntensity : steadyIntensity
 
-    // Auto-close Wi-Fi, Bluetooth, System Monitor, or Action Center when focus leaves
+    // Auto-close Wi-Fi, Bluetooth, System Monitor, Calendar, or Action Center when focus leaves
     HyprlandFocusGrab {
-        active: frameWindow.activeDropdown !== "" || frameWindow.actionCenterOpen
+        active: frameWindow.activeDropdown !== "" || frameWindow.actionCenterOpen || frameWindow.calendarOpen
         windows: [ frameWindow ]
         onCleared: {
             frameWindow.activeDropdown = "";
             frameWindow.actionCenterOpen = false;
+            frameWindow.calendarOpen = false;
         }
     }
 
@@ -367,6 +375,7 @@ PanelWindow {
     signal toggleKeepAwake()
     signal openScreenTimeDashboard()
     signal toggleOsk()
+    signal openTasksApp()
 
     // Wayland idle inhibitor (idle-inhibit-unstable-v1) active during Keep Awake or video playback
     IdleInhibitor {
@@ -844,7 +853,13 @@ PanelWindow {
         micActive: privacyMonitor.micActive
         isRecording: frameWindow.isRecording
         oskOpen: frameWindow.oskOpen
+        calendarOpen: frameWindow.calendarOpen
         onToggleOsk: frameWindow.toggleOsk()
+        onToggleCalendar: {
+            frameWindow.activeDropdown = "";
+            frameWindow.actionCenterOpen = false;
+            frameWindow.calendarOpen = !frameWindow.calendarOpen;
+        }
         onToggleActionCenter: {
             frameWindow.activeDropdown = "";
             frameWindow.actionCenterOpen = !frameWindow.actionCenterOpen;
@@ -1329,7 +1344,7 @@ PanelWindow {
         }
     }
 
-    // Embedded top-middle Privacy Notch slot (new Camera / Microphone access alert)
+    // Embedded top-middle Notch slot (Calendar popup OR Privacy access alert)
     Item {
         id: privacyNotchSlot
         x: (frameWindow.width - frameWindow.privacyNotchW) / 2
@@ -1339,6 +1354,21 @@ PanelWindow {
         clip: true
         visible: frameWindow.privacyNotchH > 1
 
+        CalendarPanel {
+            id: calendarPanel
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: desiredHeight
+            visible: opacity > 0.01
+            opacity: frameWindow.calendarOpen ? 1.0 : 0.0
+            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            onOpenTasksApp: {
+                frameWindow.calendarOpen = false;
+                frameWindow.openTasksApp();
+            }
+        }
+
         RowLayout {
             anchors {
                 fill: parent
@@ -1346,7 +1376,8 @@ PanelWindow {
                 rightMargin: 16
             }
             spacing: 10
-            opacity: frameWindow.privacyNotchOpen ? 1.0 : 0.0
+            visible: !frameWindow.calendarOpen && frameWindow.privacyNotchOpen
+            opacity: (!frameWindow.calendarOpen && frameWindow.privacyNotchOpen) ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 150 } }
 
             Rectangle {

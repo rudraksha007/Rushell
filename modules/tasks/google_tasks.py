@@ -43,9 +43,11 @@ OAUTH_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
 TASKS_BASE_URL = "https://tasks.googleapis.com/tasks/v1"
+CALENDAR_BASE_URL = "https://www.googleapis.com/calendar/v3"
 
 SCOPES = [
     "https://www.googleapis.com/auth/tasks",
+    "https://www.googleapis.com/auth/calendar.readonly",
     "https://www.googleapis.com/auth/userinfo.email",
     "openid",
 ]
@@ -156,8 +158,9 @@ def api_request(
     token_data: Dict[str, Any],
     params: Optional[Dict[str, Any]] = None,
     json_body: Optional[Dict[str, Any]] = None,
+    base_url: str = TASKS_BASE_URL,
 ) -> Any:
-    url = f"{TASKS_BASE_URL}{path}"
+    url = f"{base_url}{path}"
     headers = {"Authorization": f"Bearer {token_data['access_token']}"}
     resp = requests.request(
         method, url, headers=headers, params=params, json=json_body, timeout=15
@@ -269,6 +272,7 @@ def build_state(
     lists: List[Dict[str, Any]],
     selected_list: str,
     tasks: List[Dict[str, Any]],
+    events: List[Dict[str, Any]],
     user_email: str,
     last_sync: str,
     error: str = "",
@@ -283,9 +287,69 @@ def build_state(
         "lists": lists,
         "selected_list": selected_list,
         "tasks": tasks,
+        "events": events,
         "last_sync": last_sync,
         "error": error,
     }
+
+
+def fetch_calendar_events(token_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    time_min = (now_utc - datetime.timedelta(days=45)).strftime("%Y-%m-%dT00:00:00Z")
+    time_max = (now_utc + datetime.timedelta(days=120)).strftime("%Y-%m-%dT23:59:59Z")
+    resp = api_request(
+        "GET",
+        "/calendars/primary/events",
+        token_data,
+        params={
+            "timeMin": time_min,
+            "timeMax": time_max,
+            "singleEvents": "true",
+            "orderBy": "startTime",
+            "maxResults": 250,
+        },
+        base_url=CALENDAR_BASE_URL,
+    )
+    items = resp.get("items", [])
+    events: List[Dict[str, Any]] = []
+    for ev in items:
+        if ev.get("status") == "cancelled":
+            continue
+        start = ev.get("start", {})
+        end = ev.get("end", {})
+        all_day = "date" in start and "dateTime" not in start
+        if all_day:
+            start_date = str(start.get("date", ""))[:10]
+            start_time = ""
+            end_time = ""
+        else:
+            raw_s = str(start.get("dateTime", ""))
+            raw_e = str(end.get("dateTime", ""))
+            try:
+                dt_s = datetime.datetime.fromisoformat(raw_s.replace("Z", "+00:00")).astimezone()
+                start_date = dt_s.strftime("%Y-%m-%d")
+                start_time = dt_s.strftime("%H:%M")
+            except ValueError:
+                start_date = raw_s[:10]
+                start_time = ""
+            try:
+                dt_e = datetime.datetime.fromisoformat(raw_e.replace("Z", "+00:00")).astimezone()
+                end_time = dt_e.strftime("%H:%M")
+            except ValueError:
+                end_time = ""
+
+        events.append(
+            {
+                "id": ev.get("id", ""),
+                "summary": (ev.get("summary") or "(No title)").strip(),
+                "date": start_date,
+                "start_time": start_time,
+                "end_time": end_time,
+                "all_day": all_day,
+                "location": (ev.get("location") or "").strip(),
+            }
+        )
+    return events
 
 
 def cmd_status(_args: argparse.Namespace) -> None:
@@ -303,6 +367,7 @@ def cmd_status(_args: argparse.Namespace) -> None:
         lists=cache.get("lists", []) if isinstance(cache, dict) else [],
         selected_list=cache.get("selected_list", "") if isinstance(cache, dict) else "",
         tasks=cache.get("tasks", []) if isinstance(cache, dict) else [],
+        events=cache.get("events", []) if isinstance(cache, dict) else [],
         user_email=user_email,
         last_sync=cache.get("last_sync", "") if isinstance(cache, dict) else "",
     )
@@ -499,6 +564,7 @@ def sync_and_print(requested_list_id: str) -> None:
             lists=cache.get("lists", []) if isinstance(cache, dict) else [],
             selected_list=cache.get("selected_list", "") if isinstance(cache, dict) else "",
             tasks=cache.get("tasks", []) if isinstance(cache, dict) else [],
+            events=cache.get("events", []) if isinstance(cache, dict) else [],
             user_email=cache.get("user_email", "") if isinstance(cache, dict) else "",
             last_sync=cache.get("last_sync", "") if isinstance(cache, dict) else "",
             error=str(exc),
@@ -539,6 +605,14 @@ def sync_and_print(requested_list_id: str) -> None:
             local_times = {}
 
         tasks = normalize_tasks(raw_tasks, local_times)
+
+        events: List[Dict[str, Any]] = cache.get("events", []) if isinstance(cache, dict) else []
+        cal_error = ""
+        try:
+            events = fetch_calendar_events(token_data)
+        except Exception as cal_exc:
+            cal_error = str(cal_exc)
+
         now_iso = datetime.datetime.now().strftime("%H:%M:%S")
         user_email = str(token_data.get("user_email", ""))
 
@@ -546,8 +620,10 @@ def sync_and_print(requested_list_id: str) -> None:
             lists=lists,
             selected_list=selected_list,
             tasks=tasks,
+            events=events,
             user_email=user_email,
             last_sync=now_iso,
+            error=cal_error,
         )
         write_json(CACHE_FILE, state)
         print(json.dumps(state))
@@ -557,6 +633,7 @@ def sync_and_print(requested_list_id: str) -> None:
             lists=cache.get("lists", []) if isinstance(cache, dict) else [],
             selected_list=cache.get("selected_list", "") if isinstance(cache, dict) else "",
             tasks=cache.get("tasks", []) if isinstance(cache, dict) else [],
+            events=cache.get("events", []) if isinstance(cache, dict) else [],
             user_email=str(token_data.get("user_email", "")),
             last_sync=cache.get("last_sync", "") if isinstance(cache, dict) else "",
             error=str(exc),
