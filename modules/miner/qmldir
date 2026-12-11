@@ -1,0 +1,3 @@
+module modules.miner
+singleton MinerService 1.0 MinerService.qml
+LotteryMinerWidget 1.0 LotteryMinerWidget.qml

@@ -851,6 +851,8 @@ PanelWindow {
         notificationServer: frameWindow.notificationServer
         camActive: privacyMonitor.camActive
         micActive: privacyMonitor.micActive
+        camDisabled: privacyMonitor.camDisabled
+        micDisabled: privacyMonitor.micDisabled
         isRecording: frameWindow.isRecording
         oskOpen: frameWindow.oskOpen
         calendarOpen: frameWindow.calendarOpen
@@ -945,6 +947,11 @@ PanelWindow {
             height: desiredHeight
             camApps: privacyMonitor.camApps
             micApps: privacyMonitor.micApps
+            camDisabled: privacyMonitor.camDisabled
+            micDisabled: privacyMonitor.micDisabled
+            camToggling: privacyMonitor.camToggling
+            onToggleCam: privacyMonitor.toggleCam()
+            onToggleMic: privacyMonitor.toggleMic()
             visible: opacity > 0.01
             opacity: frameWindow.activeDropdown === "privacy" ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }

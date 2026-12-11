@@ -12,6 +12,8 @@ Item {
     property var notificationServer: null
     property bool camActive: false
     property bool micActive: false
+    property bool camDisabled: false
+    property bool micDisabled: false
     property bool isRecording: false
     property bool oskOpen: false
     property bool calendarOpen: false
@@ -168,7 +170,9 @@ Item {
     Rectangle {
         id: privacyPocket
         readonly property bool anyActive: barContent.camActive || barContent.micActive
+        readonly property bool anyDisabled: barContent.camDisabled || barContent.micDisabled
         readonly property color activeGreen: "#4ADE80"
+        readonly property color disabledRed: "#F87171"
         anchors {
             right: screenTimePocket.left
             rightMargin: 8
@@ -177,13 +181,17 @@ Item {
         implicitWidth: privacyRow.implicitWidth + 16
         implicitHeight: 32
         radius: 16
-        color: anyActive
-            ? (privacyMouse.containsMouse ? Qt.rgba(0.29, 0.87, 0.50, 0.30) : Qt.rgba(0.29, 0.87, 0.50, 0.20))
-            : (privacyMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.05))
-        border.color: anyActive
-            ? (privacyMouse.containsMouse ? "#86EFAC" : activeGreen)
-            : (privacyMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.09))
-        border.width: anyActive ? 1.5 : 1
+        color: anyDisabled
+            ? (privacyMouse.containsMouse ? Qt.rgba(0.97, 0.44, 0.44, 0.30) : Qt.rgba(0.97, 0.44, 0.44, 0.20))
+            : (anyActive
+                ? (privacyMouse.containsMouse ? Qt.rgba(0.29, 0.87, 0.50, 0.30) : Qt.rgba(0.29, 0.87, 0.50, 0.20))
+                : (privacyMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.05)))
+        border.color: anyDisabled
+            ? (privacyMouse.containsMouse ? "#FCA5A5" : disabledRed)
+            : (anyActive
+                ? (privacyMouse.containsMouse ? "#86EFAC" : activeGreen)
+                : (privacyMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.09)))
+        border.width: (anyActive || anyDisabled) ? 1.5 : 1
 
         Behavior on color { ColorAnimation { duration: 150 } }
         Behavior on border.color { ColorAnimation { duration: 150 } }
@@ -196,22 +204,26 @@ Item {
             Text {
                 text: "󰄀"
                 font.family: Theme.fontFamily
-                font.pixelSize: barContent.camActive ? 17 : 16
-                font.bold: barContent.camActive
-                color: barContent.camActive
-                    ? privacyPocket.activeGreen
-                    : (privacyMouse.containsMouse ? Theme.textPrimary : Theme.textMuted)
+                font.pixelSize: (barContent.camActive || barContent.camDisabled) ? 17 : 16
+                font.bold: barContent.camActive || barContent.camDisabled
+                color: barContent.camDisabled
+                    ? privacyPocket.disabledRed
+                    : (barContent.camActive
+                        ? privacyPocket.activeGreen
+                        : (privacyMouse.containsMouse ? Theme.textPrimary : Theme.textMuted))
                 Behavior on color { ColorAnimation { duration: 150 } }
             }
 
             Text {
-                text: "󰍬"
+                text: barContent.micDisabled ? "󰍭" : "󰍬"
                 font.family: Theme.fontFamily
-                font.pixelSize: barContent.micActive ? 17 : 16
-                font.bold: barContent.micActive
-                color: barContent.micActive
-                    ? privacyPocket.activeGreen
-                    : (privacyMouse.containsMouse ? Theme.textPrimary : Theme.textMuted)
+                font.pixelSize: (barContent.micActive || barContent.micDisabled) ? 17 : 16
+                font.bold: barContent.micActive || barContent.micDisabled
+                color: barContent.micDisabled
+                    ? privacyPocket.disabledRed
+                    : (barContent.micActive
+                        ? privacyPocket.activeGreen
+                        : (privacyMouse.containsMouse ? Theme.textPrimary : Theme.textMuted))
                 Behavior on color { ColorAnimation { duration: 150 } }
             }
         }

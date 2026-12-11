@@ -13,6 +13,7 @@ import "modules/lockscreen"
 import "modules/wallpaper"
 import "modules/screentime"
 import "modules/tasks"
+import "modules/miner"
 
 ShellRoot {
     id: root
@@ -166,6 +167,19 @@ ShellRoot {
                 required property var modelData
                 screen: desktopTasks.modelData
                 onOpenFullApp: if (!lockScreen.locked) tasksApp.open()
+            }
+        }
+    }
+
+    // Desktop Bitcoin Lottery Slot Machine widget on the left bottom layer
+    Variants {
+        model: Quickshell.screens
+
+        delegate: Component {
+            LotteryMinerWidget {
+                id: desktopMiner
+                required property var modelData
+                screen: desktopMiner.modelData
             }
         }
     }

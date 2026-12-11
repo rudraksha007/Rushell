@@ -1,3 +1,4 @@
 .cache/
 *.log
 __pycache__
+temp_*
