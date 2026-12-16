@@ -1,0 +1,9 @@
+[submodule "modules/miner"]
+	path = modules/miner
+	url = https://github.com/rudraksha007/Rushell-miner.git
+[submodule "modules/screentime"]
+	path = modules/screentime
+	url = https://github.com/rudraksha007/Rushell-watcher.git
+[submodule "modules/tasks"]
+	path = modules/tasks
+	url = https://github.com/rudraksha007/Rushell-tasks.git
