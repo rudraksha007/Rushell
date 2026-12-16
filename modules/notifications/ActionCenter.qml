@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell.Io
-import Quickshell.Services.Notifications
 import Quickshell.Widgets
 import ".."
 

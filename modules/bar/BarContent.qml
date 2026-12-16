@@ -3,7 +3,6 @@ import QtQuick.Layouts
 import "."
 import ".."
 import "../notifications"
-import "../screentime"
 
 // Futuristic macOS-inspired top bar embedded in ShellFrame's top edge
 Item {
@@ -17,6 +16,7 @@ Item {
     property bool isRecording: false
     property bool oskOpen: false
     property bool calendarOpen: false
+    property var watcherService: null
     signal toggleActionCenter()
     signal toggleWifi()
     signal toggleBluetooth()
@@ -245,7 +245,8 @@ Item {
             rightMargin: 8
             verticalCenter: parent.verticalCenter
         }
-        implicitWidth: screenTimeRow.implicitWidth + 18
+        visible: ComponentRegistry.hasComponent("watcher")
+        implicitWidth: visible ? (screenTimeRow.implicitWidth + 18) : 0
         implicitHeight: 32
         radius: 16
         color: screenTimeMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.05)
@@ -268,7 +269,7 @@ Item {
             }
 
             Text {
-                text: ScreenTimeService.formattedToday
+                text: barContent.watcherService ? barContent.watcherService.formattedToday : "0m"
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSmall
                 font.weight: Font.Medium

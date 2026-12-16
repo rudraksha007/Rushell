@@ -11,9 +11,7 @@ import "modules/shell"
 import "modules/shell/launcher"
 import "modules/lockscreen"
 import "modules/wallpaper"
-import "modules/screentime"
-import "modules/tasks"
-import "modules/miner"
+import "modules/settings"
 
 ShellRoot {
     id: root
@@ -157,36 +155,89 @@ ShellRoot {
         imageSupported: true
     }
 
-    // Desktop Google Tasks widget on the bottom layer (visible only over wallpaper)
+    // Optional: Desktop Google Tasks widget on the bottom layer (visible only over wallpaper)
     Variants {
-        model: Quickshell.screens
+        model: (ComponentRegistry.hasComponent("tasks") && ComponentRegistry.getEntryUrl("tasks", "widget") !== "")
+            ? Quickshell.screens
+            : []
 
         delegate: Component {
-            GoogleTasksWidget {
-                id: desktopTasks
+            Loader {
+                id: desktopTasksLoader
                 required property var modelData
-                screen: desktopTasks.modelData
-                onOpenFullApp: if (!lockScreen.locked) tasksApp.open()
+                source: ComponentRegistry.getEntryUrl("tasks", "widget")
+                onLoaded: {
+                    // qmllint disable missing-property
+                    if (item) {
+                        item.screen = desktopTasksLoader.modelData;
+                        item.openFullApp.connect(function() {
+                            if (!lockScreen.locked && tasksAppLoader.item) {
+                                tasksAppLoader.item.open();
+                            }
+                        });
+                    }
+                    // qmllint enable missing-property
+                }
+                onStatusChanged: {
+                    if (status === Loader.Error) {
+                        ComponentRegistry.setStatus("tasks", "error", "Failed to load GoogleTasksWidget");
+                    }
+                }
             }
         }
     }
 
-    // Desktop Bitcoin Lottery Slot Machine widget on the left bottom layer
+    // Optional: Desktop Bitcoin Lottery Slot Machine widget on the left bottom layer
     Variants {
-        model: Quickshell.screens
+        model: ComponentRegistry.hasComponent("miner") ? Quickshell.screens : []
 
         delegate: Component {
-            LotteryMinerWidget {
-                id: desktopMiner
+            Loader {
+                id: desktopMinerLoader
                 required property var modelData
-                screen: desktopMiner.modelData
+                source: ComponentRegistry.getEntryUrl("miner", "entrypoint")
+                onLoaded: {
+                    // qmllint disable missing-property
+                    if (item) {
+                        item.screen = desktopMinerLoader.modelData;
+                    }
+                    // qmllint enable missing-property
+                }
+                onStatusChanged: {
+                    if (status === Loader.Ready) {
+                        ComponentRegistry.setStatus("miner", "loaded", "");
+                    } else if (status === Loader.Error) {
+                        ComponentRegistry.setStatus("miner", "error", "Failed to load LotteryMinerWidget");
+                    }
+                }
             }
         }
     }
 
-    // Floating Full Google Tasks App Overlay
-    GoogleTasksApp {
-        id: tasksApp
+    // Optional: Floating Full Google Tasks App Overlay
+    Loader {
+        id: tasksAppLoader
+        active: ComponentRegistry.hasComponent("tasks")
+        source: active ? ComponentRegistry.getEntryUrl("tasks", "entrypoint") : ""
+        onStatusChanged: {
+            if (status === Loader.Ready) {
+                ComponentRegistry.setStatus("tasks", "loaded", "");
+            } else if (status === Loader.Error) {
+                ComponentRegistry.setStatus("tasks", "error", "Failed to load GoogleTasksApp");
+            }
+        }
+    }
+
+    // Optional: Watcher ScreenTimeService instance
+    Loader {
+        id: watcherServiceLoader
+        active: ComponentRegistry.hasComponent("watcher") && ComponentRegistry.getEntryUrl("watcher", "service") !== ""
+        source: active ? ComponentRegistry.getEntryUrl("watcher", "service") : ""
+        onStatusChanged: {
+            if (status === Loader.Error) {
+                ComponentRegistry.setStatus("watcher", "error", "Failed to load ScreenTimeService");
+            }
+        }
     }
 
     // Wallpaper controller with transitions using awww
@@ -199,7 +250,7 @@ ShellRoot {
 
     // Hovering floating wallpaper picker window (negative exclusiveZone, overlay layer)
     WallpaperPicker {
-        id: wallpaperPicker
+        id: wallpaperPickerWindow
         wallpaperController: wallpaper
     }
 
@@ -218,24 +269,53 @@ ShellRoot {
         id: onScreenKeyboard
     }
 
-    // Full-screen Screen Time Dashboard (lazy-loaded 7 days at a time)
-    ScreenTimeDashboard {
-        id: screenTimeDashboard
+    // Core Rushell Settings Window & Persistence
+    Settings {
+        id: settingsModule
+        shellRoot: root
+        wallpaperController: wallpaper
+        wallpaperPicker: wallpaperPickerWindow
+    }
+
+    Connections {
+        target: ComponentRegistry
+        function onOpenSettingsRequested(pageId) {
+            if (!lockScreen.locked) settingsModule.open(pageId);
+        }
+    }
+
+    // Optional: Full-screen Screen Time Dashboard (lazy-loaded 7 days at a time)
+    Loader {
+        id: screenTimeDashboardLoader
+        active: ComponentRegistry.hasComponent("watcher")
+        source: active ? ComponentRegistry.getEntryUrl("watcher", "entrypoint") : ""
+        onStatusChanged: {
+            if (status === Loader.Ready) {
+                ComponentRegistry.setStatus("watcher", "loaded", "");
+            } else if (status === Loader.Error) {
+                ComponentRegistry.setStatus("watcher", "error", "Failed to load ScreenTimeDashboard");
+            }
+        }
     }
 
     // Wayland session Lock Screen
     LockScreen {
         id: lockScreen
         onLockedChanged: {
-            ScreenTimeService.setLocked(locked);
+            // qmllint disable missing-property
+            if (watcherServiceLoader.item) {
+                watcherServiceLoader.item.setLocked(locked);
+            }
             if (locked) {
                 appLauncher.closeLauncher();
-                wallpaperPicker.closePicker();
+                wallpaperPickerWindow.closePicker();
                 powerDialog.close();
-                screenTimeDashboard.close();
+                if (screenTimeDashboardLoader.item) screenTimeDashboardLoader.item.close();
                 onScreenKeyboard.close();
-                tasksApp.close();
+                settingsModule.close();
+                if (tasksAppLoader.item) tasksAppLoader.item.close();
             }
+            // qmllint enable missing-property
         }
     }
 
@@ -316,7 +396,7 @@ ShellRoot {
         name: "wallpaper-picker"
         description: "Open wallpaper picker"
         onPressed: {
-            if (!lockScreen.locked) wallpaperPicker.toggle()
+            if (!lockScreen.locked) wallpaperPickerWindow.toggle()
         }
     }
 
@@ -325,24 +405,31 @@ ShellRoot {
         target: "wallpaper"
 
         function toggle(): void {
-            if (!lockScreen.locked) wallpaperPicker.toggle()
+            if (!lockScreen.locked) wallpaperPickerWindow.toggle()
         }
     }
 
-    // IPC Handler for Google Tasks App (`quickshell ipc call tasks open|close|toggle`)
-    IpcHandler {
-        target: "tasks"
+    // Optional IPC Handler for Google Tasks App (`quickshell ipc call tasks open|close|toggle`)
+    Loader {
+        active: ComponentRegistry.hasComponent("tasks")
+        sourceComponent: Component {
+            IpcHandler {
+                target: "tasks"
 
-        function toggle(): void {
-            if (!lockScreen.locked) tasksApp.toggle()
-        }
+                // qmllint disable missing-property
+                function toggle(): void {
+                    if (!lockScreen.locked && tasksAppLoader.item) tasksAppLoader.item.toggle()
+                }
 
-        function open(): void {
-            if (!lockScreen.locked) tasksApp.open()
-        }
+                function open(): void {
+                    if (!lockScreen.locked && tasksAppLoader.item) tasksAppLoader.item.open()
+                }
 
-        function close(): void {
-            tasksApp.close()
+                function close(): void {
+                    if (tasksAppLoader.item) tasksAppLoader.item.close()
+                }
+                // qmllint enable missing-property
+            }
         }
     }
 
@@ -439,20 +526,27 @@ ShellRoot {
         }
     }
 
-    // IPC Handler for screen time dashboard (`quickshell ipc call screentime open|close|toggle`)
-    IpcHandler {
-        target: "screentime"
+    // Optional IPC Handler for screen time dashboard (`quickshell ipc call screentime open|close|toggle`)
+    Loader {
+        active: ComponentRegistry.hasComponent("watcher")
+        sourceComponent: Component {
+            IpcHandler {
+                target: "screentime"
 
-        function toggle(): void {
-            if (!lockScreen.locked) screenTimeDashboard.toggle()
-        }
+                // qmllint disable missing-property
+                function toggle(): void {
+                    if (!lockScreen.locked && screenTimeDashboardLoader.item) screenTimeDashboardLoader.item.toggle()
+                }
 
-        function open(): void {
-            if (!lockScreen.locked) screenTimeDashboard.open()
-        }
+                function open(): void {
+                    if (!lockScreen.locked && screenTimeDashboardLoader.item) screenTimeDashboardLoader.item.open()
+                }
 
-        function close(): void {
-            screenTimeDashboard.close()
+                function close(): void {
+                    if (screenTimeDashboardLoader.item) screenTimeDashboardLoader.item.close()
+                }
+                // qmllint enable missing-property
+            }
         }
     }
 
@@ -473,6 +567,19 @@ ShellRoot {
         }
     }
 
+    // Core Rushell IPC Handler (`qs ipc call rushell openSettings`)
+    IpcHandler {
+        target: "rushell"
+
+        function openSettings(): void {
+            if (!lockScreen.locked) settingsModule.open()
+        }
+
+        function openSettingsPage(pageId: string): void {
+            if (!lockScreen.locked) settingsModule.open(pageId)
+        }
+    }
+
     // Main Shell Frame per screen (hollow rounded-inner frame + embedded top bar + embedded Action Center)
     Variants {
         model: Quickshell.screens
@@ -489,14 +596,17 @@ ShellRoot {
                 manualKeepAwake: root.manualKeepAwake
                 autoKeepAwake: root.autoKeepAwake
                 oskOpen: onScreenKeyboard.isOpen
+                watcherService: watcherServiceLoader.item
                 onToggleDnd: root.dndEnabled = !root.dndEnabled
                 onToggleRecording: root.toggleRecording()
                 onToggleKeepAwake: root.manualKeepAwake = !root.manualKeepAwake
                 onSyncRecording: if (!recorderSyncProc.running) recorderSyncProc.running = true
                 onTogglePower: if (!lockScreen.locked) powerDialog.toggle()
-                onOpenScreenTimeDashboard: if (!lockScreen.locked) screenTimeDashboard.open()
+                // qmllint disable missing-property
+                onOpenScreenTimeDashboard: if (!lockScreen.locked && screenTimeDashboardLoader.item) screenTimeDashboardLoader.item.open()
                 onToggleOsk: if (!lockScreen.locked) onScreenKeyboard.toggle()
-                onOpenTasksApp: if (!lockScreen.locked) tasksApp.open()
+                onOpenTasksApp: if (!lockScreen.locked && tasksAppLoader.item) tasksAppLoader.item.open()
+                // qmllint enable missing-property
             }
         }
     }

@@ -7,8 +7,6 @@ import Quickshell.Wayland
 import ".."
 import "../bar"
 import "../notifications"
-import "../screentime"
-import "../tasks"
 
 // Main screen-edge hollow frame with embedded top bar and expandable right edge
 // qmllint disable uncreatable-type
@@ -23,6 +21,7 @@ PanelWindow {
     property bool autoKeepAwake: false
     property bool oskOpen: false
     property bool actionCenterOpen: false
+    property var watcherService: null
     readonly property int actionCenterWidth: 360
     property real rightEdgeWidth: actionCenterOpen ? (Theme.frameEdgeWidth + actionCenterWidth) : Theme.frameEdgeWidth
 
@@ -64,8 +63,10 @@ PanelWindow {
         ? sysmonPanel.desiredHeight
         : (activeDropdown === "privacy"
             ? privacyPanel.desiredHeight
+            // qmllint disable missing-property
             : (activeDropdown === "screentime"
-                ? screenTimePanel.desiredHeight
+                ? (screenTimePanelLoader.item ? screenTimePanelLoader.item.desiredHeight : 0)
+            // qmllint enable missing-property
                 : (activeDropdown !== ""
                     ? 360
                     : notifStackH)))
@@ -259,8 +260,10 @@ PanelWindow {
     // Expanding top-middle Notch state (Calendar popup OR Camera/Mic access alert)
     property bool calendarOpen: false
     property bool privacyNotchOpen: false
-    property real privacyNotchW: calendarOpen ? calendarPanel.desiredWidth : 280
-    property real privacyNotchH: calendarOpen ? calendarPanel.desiredHeight : (privacyNotchOpen ? 44 : 0)
+    // qmllint disable missing-property
+    property real privacyNotchW: (calendarOpen && calendarPanelLoader.item) ? calendarPanelLoader.item.desiredWidth : 280
+    property real privacyNotchH: (calendarOpen && calendarPanelLoader.item) ? calendarPanelLoader.item.desiredHeight : (privacyNotchOpen ? 44 : 0)
+    // qmllint enable missing-property
     property string privacyNotchDevice: ""
     property string privacyNotchApp: ""
 
@@ -914,8 +917,10 @@ PanelWindow {
         isRecording: frameWindow.isRecording
         oskOpen: frameWindow.oskOpen
         calendarOpen: frameWindow.calendarOpen
+        watcherService: frameWindow.watcherService
         onToggleOsk: frameWindow.toggleOsk()
         onToggleCalendar: {
+            if (!ComponentRegistry.hasComponent("tasks")) return;
             frameWindow.activeDropdown = "";
             frameWindow.actionCenterOpen = false;
             frameWindow.calendarOpen = !frameWindow.calendarOpen;
@@ -950,8 +955,9 @@ PanelWindow {
             frameWindow.togglePower();
         }
         onToggleScreenTime: {
+            if (!ComponentRegistry.hasComponent("watcher")) return;
             frameWindow.actionCenterOpen = false;
-            ScreenTimeService.refreshToday();
+            if (frameWindow.watcherService) frameWindow.watcherService.refreshToday();
             frameWindow.toggleDropdown("screentime");
         }
     }
@@ -1015,18 +1021,33 @@ PanelWindow {
             Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         }
 
-        ScreenTimePanel {
-            id: screenTimePanel
+        Loader {
+            id: screenTimePanelLoader
+            active: ComponentRegistry.hasComponent("watcher") && ComponentRegistry.getEntryUrl("watcher", "panel") !== ""
+            source: active ? ComponentRegistry.getEntryUrl("watcher", "panel") : ""
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: desiredHeight
+            // qmllint disable missing-property
+            height: item ? item.desiredHeight : 0
+            // qmllint enable missing-property
             visible: opacity > 0.01
             opacity: frameWindow.activeDropdown === "screentime" ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-            onOpenDashboard: {
-                frameWindow.activeDropdown = "";
-                frameWindow.openScreenTimeDashboard();
+            onLoaded: {
+                // qmllint disable missing-property
+                if (item) {
+                    item.openDashboard.connect(function() {
+                        frameWindow.activeDropdown = "";
+                        frameWindow.openScreenTimeDashboard();
+                    });
+                }
+                // qmllint enable missing-property
+            }
+            onStatusChanged: {
+                if (status === Loader.Error) {
+                    ComponentRegistry.setStatus("watcher", "error", "Failed to load ScreenTimePanel");
+                }
             }
         }
 
@@ -1176,18 +1197,33 @@ PanelWindow {
         clip: true
         visible: frameWindow.privacyNotchH > 1
 
-        CalendarPanel {
-            id: calendarPanel
+        Loader {
+            id: calendarPanelLoader
+            active: ComponentRegistry.hasComponent("tasks") && ComponentRegistry.getEntryUrl("tasks", "panel") !== ""
+            source: active ? ComponentRegistry.getEntryUrl("tasks", "panel") : ""
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: desiredHeight
+            // qmllint disable missing-property
+            height: item ? item.desiredHeight : 0
+            // qmllint enable missing-property
             visible: opacity > 0.01
             opacity: frameWindow.calendarOpen ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-            onOpenTasksApp: {
-                frameWindow.calendarOpen = false;
-                frameWindow.openTasksApp();
+            onLoaded: {
+                // qmllint disable missing-property
+                if (item) {
+                    item.openTasksApp.connect(function() {
+                        frameWindow.calendarOpen = false;
+                        frameWindow.openTasksApp();
+                    });
+                }
+                // qmllint enable missing-property
+            }
+            onStatusChanged: {
+                if (status === Loader.Error) {
+                    ComponentRegistry.setStatus("tasks", "error", "Failed to load CalendarPanel");
+                }
             }
         }
 

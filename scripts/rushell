@@ -4,12 +4,13 @@
 set -euo pipefail
 
 RUSHELL_VERSION="0.1.0"
-SHARE_DIR="${RUSHELL_SHARE_DIR:-/usr/share/rushell}"
+RUSHELL_ROOT="${RUSHELL_ROOT:-/usr/share/rushell}"
+SHARE_DIR="${RUSHELL_SHARE_DIR:-${RUSHELL_ROOT}/main}"
 SHELL_QML="${SHARE_DIR}/shell.qml"
-SCREENTIME_DAEMON="${SHARE_DIR}/modules/screentime/screentime_daemon.py"
+SCREENTIME_DAEMON="${RUSHELL_WATCHER_DIR:-${RUSHELL_ROOT}/watcher}/screentime_daemon.py"
 HYPR_SETUP="${SHARE_DIR}/scripts/rushell-hypr-setup.sh"
 
-# Allow running directly from a local source checkout if /usr/share/rushell is absent
+# Allow running directly from a local source checkout if /usr/share/rushell/main is absent
 if [[ ! -f "$SHELL_QML" ]]; then
     SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
     REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
@@ -42,7 +43,7 @@ EOF
 
 ensure_user_dirs() {
     mkdir -p \
-        "${XDG_CONFIG_HOME:-$HOME/.config}/rushell" \
+        "${XDG_CONFIG_HOME:-$HOME/.config}/rushell/general" \
         "${XDG_DATA_HOME:-$HOME/.local/share}/rushell" \
         "${XDG_STATE_HOME:-$HOME/.local/state}/rushell" \
         "${XDG_CACHE_HOME:-$HOME/.cache}/rushell" \

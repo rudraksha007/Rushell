@@ -1,5 +1,5 @@
 -- Rushell Integration for Hyprland Lua Configuration (Hyprland >= 0.57)
--- Packaged reference: /usr/share/rushell/hypr/rushell.lua
+-- Packaged reference: /usr/share/rushell/main/hypr/rushell.lua
 --
 -- Usage in ~/.config/hypr/hyprland.lua:
 --   Place `require("rushell")` BEFORE your own `require(...)` or `hl.*` overrides:

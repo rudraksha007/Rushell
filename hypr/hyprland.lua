@@ -1,5 +1,5 @@
 -- Default Hyprland Configuration for Rushell (Fresh Install)
--- Packaged reference: /usr/share/rushell/hypr/hyprland.lua
+-- Packaged reference: /usr/share/rushell/main/hypr/hyprland.lua
 --
 -- Rushell defaults are loaded first; any config or require() below overrides them.
 require("rushell")

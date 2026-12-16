@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-SHARE_DIR="${RUSHELL_SHARE_DIR:-/usr/share/rushell}"
+SHARE_DIR="${RUSHELL_SHARE_DIR:-/usr/share/rushell/main}"
 HYPR_SRC="${SHARE_DIR}/hypr"
 
 if [[ ! -d "$HYPR_SRC" ]]; then

@@ -9,7 +9,7 @@ Rectangle {
     signal clicked()
 
     readonly property var adapter: Bluetooth.defaultAdapter
-    readonly property bool enabled: adapter ? adapter.enabled : false
+    readonly property bool btEnabled: adapter ? adapter.enabled : false
     readonly property bool hasConnectedDevice: {
         if (!adapter || !adapter.devices || !adapter.devices.values) return false;
         let devs = adapter.devices.values;
@@ -26,10 +26,10 @@ Rectangle {
 
     Text {
         anchors.centerIn: parent
-        text: !btBtn.enabled ? "󰂲" : (btBtn.hasConnectedDevice ? "󰂱" : "󰂯")
+        text: !btBtn.btEnabled ? "󰂲" : (btBtn.hasConnectedDevice ? "󰂱" : "󰂯")
         font.family: Theme.fontFamily
         font.pixelSize: 17
-        color: !btBtn.enabled
+        color: !btBtn.btEnabled
                ? Theme.textMuted
                : (btBtn.hasConnectedDevice ? Theme.accent : Theme.textPrimary)
     }

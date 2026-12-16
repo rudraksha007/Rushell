@@ -37,7 +37,7 @@ install=rushell.install
 source=()
 
 package() {
-    local share_dir="$pkgdir/usr/share/rushell"
+    local share_dir="$pkgdir/usr/share/rushell/main"
     local doc_dir="$pkgdir/usr/share/doc/rushell"
 
     install -dm755 "$share_dir" "$doc_dir" "$pkgdir/usr/bin"
@@ -55,6 +55,9 @@ package() {
         install -Dm"$mode" "$file" "$share_dir/$rel"
     done < <(
         find "$startdir/modules" -type f \
+            ! -path '*/modules/miner/*' \
+            ! -path '*/modules/screentime/*' \
+            ! -path '*/modules/tasks/*' \
             ! -path '*/__pycache__/*' \
             ! -name '*.pyc' \
             ! -name 'test_*.py' \
@@ -85,7 +88,10 @@ package() {
     # Launcher and opt-in Hyprland setup script
     install -Dm755 "$startdir/scripts/rushell" "$pkgdir/usr/bin/rushell"
     install -Dm755 "$startdir/scripts/rushell-hypr-setup.sh" "$share_dir/scripts/rushell-hypr-setup.sh"
-    ln -s "/usr/share/rushell/scripts/rushell-hypr-setup.sh" "$pkgdir/usr/bin/rushell-hypr-setup"
+    ln -s "/usr/share/rushell/main/scripts/rushell-hypr-setup.sh" "$pkgdir/usr/bin/rushell-hypr-setup"
+
+    # Desktop entry
+    install -Dm644 "$startdir/packaging/rushell-settings.desktop" "$pkgdir/usr/share/applications/rushell-settings.desktop"
 
     # Documentation
     install -Dm644 "$startdir/README.md" "$doc_dir/README.md"

@@ -1,0 +1,6 @@
+{
+  "qt-qml.qmlls.customImportPaths": [
+    "/home/rudr/VSCode/Rushell/.cache/qml-import",
+    "/usr/lib/qt6/qml"
+  ]
+}
