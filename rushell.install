@@ -1,0 +1,35 @@
+post_install() {
+    cat <<'EOF'
+==> Rushell has been installed to /usr/share/rushell/ with launcher /usr/bin/rushell.
+==> Your existing Hyprland configuration was NOT modified.
+==>
+==> Opt-in Hyprland setup (interactive menu or choose a mode):
+==>   rushell setup-hypr              # Interactive setup menu
+==>   rushell setup-hypr --fresh      # Fresh Hyprland + Rushell configuration
+==>   rushell setup-hypr --integrate  # Integrate into existing hyprland.lua
+==>   rushell setup-hypr --manual     # View manual setup instructions
+==>
+==> Packaged Hyprland reference configs: /usr/share/rushell/hypr/
+==> User config & data remain separate in ~/.config/rushell/ and ~/.local/share/rushell/.
+==> Needed user directories (~/.config/rushell, ~/.local/share/rushell,
+==> ~/.local/state/rushell, ~/.cache/rushell, ~/Pictures/Wallpapers,
+==> ~/Pictures/Screenshots, ~/Videos/Recordings) are created automatically
+==> on first `rushell` launch or via `rushell setup-hypr`.
+EOF
+}
+
+post_upgrade() {
+    cat <<'EOF'
+==> Rushell has been upgraded.
+==> Restart your running shell instance with: rushell --daemon
+==> Default Hyprland templates are available at /usr/share/rushell/hypr/.
+EOF
+}
+
+post_remove() {
+    cat <<'EOF'
+==> Rushell system files have been removed.
+==> User configuration and data in ~/.config/rushell/, ~/.local/share/rushell/,
+==> and ~/.config/hypr/ were preserved.
+EOF
+}

@@ -640,6 +640,36 @@ class ScreenTimeStore:
         res["date"] = today_str
         return res
 
+    def query_calendar(
+        self,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        now = int(time.time())
+        today = datetime.datetime.fromtimestamp(now).date()
+        default_start = today.replace(day=1)
+        s_date = parse_date_arg(start_date, default_start)
+        e_date = parse_date_arg(end_date, today)
+        if e_date < s_date:
+            s_date, e_date = e_date, s_date
+
+        with self.lock:
+            rows = self._collect_rows_for_range_locked(s_date, e_date)
+
+        days: Dict[str, int] = defaultdict(int)
+        for cls, init_ttl, ttl, start_ts, dur in rows:
+            for d_date, _cls, _init, _ttl, seg_dur in split_entry_by_local_day(
+                cls, init_ttl, ttl, start_ts, dur, now
+            ):
+                if s_date <= d_date <= e_date:
+                    days[d_date.isoformat()] += seg_dur
+
+        return {
+            "start_date": s_date.isoformat(),
+            "end_date": e_date.isoformat(),
+            "days": dict(days),
+        }
+
     def add_rule(
         self,
         match_class: str,
@@ -883,6 +913,11 @@ def dispatch_ipc_request(store: ScreenTimeStore, req: Dict[str, Any]) -> Dict[st
             start_date=req.get("start_date"),
             end_date=req.get("end_date"),
         )
+    if cmd == "calendar":
+        return store.query_calendar(
+            start_date=req.get("start_date"),
+            end_date=req.get("end_date"),
+        )
     if cmd == "add-rule":
         return store.add_rule(
             match_class=req.get("match_class", "*"),
@@ -975,7 +1010,12 @@ def query_daemon_or_db(
                         break
                 raw = b"".join(chunks).decode("utf-8").strip()
                 if raw:
-                    return json.loads(raw)
+                    resp = json.loads(raw)
+                    if not (
+                        isinstance(resp, dict)
+                        and str(resp.get("error", "")).startswith("unknown command:")
+                    ):
+                        return resp
         except Exception:
             pass
 
@@ -1042,6 +1082,7 @@ def main() -> int:
     parser.add_argument("--sock", default=default_sock_path(), help="Unix socket path")
     parser.add_argument("--today", action="store_true", help="Query today's live summary")
     parser.add_argument("--dashboard", action="store_true", help="Query stats tree for date range")
+    parser.add_argument("--calendar", action="store_true", help="Query per-day totals for calendar range")
     parser.add_argument("--start-date", default=None, help="Start date (YYYY-MM-DD or 'all')")
     parser.add_argument("--end-date", default=None, help="End date (YYYY-MM-DD or 'all')")
     parser.add_argument("--add-rule", action="store_true", help="Add a split rule")
@@ -1080,6 +1121,19 @@ def main() -> int:
             args.db,
             {
                 "cmd": "dashboard",
+                "start_date": args.start_date,
+                "end_date": args.end_date,
+            },
+        )
+        print(json.dumps(res))
+        return 0
+
+    if args.calendar:
+        res = query_daemon_or_db(
+            args.sock,
+            args.db,
+            {
+                "cmd": "calendar",
                 "start_date": args.start_date,
                 "end_date": args.end_date,
             },

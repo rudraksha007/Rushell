@@ -274,7 +274,8 @@ A comprehensive, privacy-respecting active window telemetry daemon and analytics
 - **Quick-Access Screen Time HUD (`ScreenTimePanel`)**:
   - Polls today's live total (including the active session) every 5 seconds, renders a color-coded stacked usage bar and top-6 breakdown, and opens the full dashboard on click.
 - **Full-Screen Glassmorphic Analytics Dashboard (`ScreenTimeDashboard`)**:
-  - Date range presets (`Today`, `Yesterday`, `7 Days`, `30 Days`, `All`) rendering the dynamic two-level tree with expandable rows.
+  - **Calendar-Based Per-Day Viewer**: Monthly calendar grid displaying each day's compact screen time total and activity bar, with month navigation, `Today` jump, and `< Prev` / `Next >` day stepping to inspect any individual day.
+  - **Separate Aggregate Views**: Dedicated `7 Days` and `30 Days` aggregate buttons (independent of the daily calendar) rendering the dynamic two-level tree with expandable rows.
   - **One-Click "Promote" / "Unpromote"**: Promote any child item (such as `YouTube` under `firefox`) to its own top-level row—retroactively updating all historical logs—or unpromote it to merge back under its parent app.
   - **Manual "Add Rule" Form**: Create custom rules matching `match_class` (or `*`), `title` or `initial_title`, substring `pattern`, and `custom_label`, plus manage/delete active split rules.
 
@@ -386,9 +387,23 @@ Floating dialog (`WlrLayer.Overlay`) with negative exclusive zone:
 
 ```
 Rushell/
+├── PKGBUILD                       # Arch Linux package definition (/usr/share/rushell & /usr/bin/rushell)
+├── rushell.install                # Pacman post-install/upgrade/remove guidance
 ├── shell.qml                      # Main ShellRoot entry point, IPC handlers & global shortcuts
-├── run.sh                         # Convenient runner script (with daemon & kill support)
+├── run.sh                         # Local development runner script
 ├── README.md                      # Project documentation
+│
+├── docs/
+│   ├── PACKAGING.md               # Arch Linux packaging, dependencies & Hyprland setup guide
+│   └── screenshots/               # Documentation screenshots
+│
+├── hypr/                          # Default Hyprland Lua configuration templates
+│   ├── hyprland.lua               # Starter Hyprland Lua config for fresh installations
+│   └── rushell.lua                # All-in-one Rushell integration module (`require("rushell")`)
+│
+├── scripts/
+│   ├── rushell                    # Packaged system launcher (`/usr/bin/rushell`)
+│   └── rushell-hypr-setup.sh      # Opt-in Hyprland setup helper (`--fresh`, `--integrate`, `--manual`)
 │
 ├── themes/                        # Material 3 color schemes & metrics
 │   ├── dark.json                  # Material Dark palette
@@ -414,10 +429,16 @@ Rushell/
     │   ├── ShellFrame.qml         # Hollow screen-edge frame, curve renderer & shape cutouts
     │   ├── Clock.qml              # WlrLayer.Bottom desktop clock & weather widget
     │   ├── ShellAlertMonitor.qml  # Battery, audio sink, volume, brightness & telemetry monitor
+    │   ├── AlertToastList.qml     # Stacked system alert toasts
+    │   ├── NotificationToastList.qml # Stacked notification toasts
+    │   ├── FullscreenOsdOverlay.qml # Fullscreen OSD overlay
+    │   ├── OsdBarContent.qml      # Volume/brightness OSD bar
+    │   ├── OnScreenKeyboard.qml   # On-screen keyboard & emoji overlay
     │   ├── WifiPanel.qml          # Expanding Wi-Fi management panel with password input
     │   ├── BluetoothPanel.qml     # Expanding Bluetooth device manager & auto-media trigger
     │   ├── SystemMonitorPanel.qml # CPU/GPU/RAM meters, thermals & network throughput HUD
     │   ├── PrivacyMonitor.qml     # V4L2 & PipeWire camera/mic hardware sniffing daemon
+    │   ├── PrivacyAlertContent.qml# Privacy notch alert indicator
     │   ├── PrivacyPanel.qml       # Active camera and microphone consumer list
     │   ├── MediaMonitor.qml       # MPRIS player tracker & Python 16-band Goertzel analyzer
     │   ├── MediaPanel.qml         # Expanded bottom media controller with live spectrum
@@ -430,9 +451,23 @@ Rushell/
     ├── screentime/                # Screen Time telemetry & analytics
     │   ├── qmldir                 # Screen time module exports
     │   ├── screentime_daemon.py   # Hyprland activewindowv2/windowtitlev2 listener, 2-table SQLite & IPC server
-    │   ├── ScreenTimeService.qml  # Singleton coordinating live HUD polling, date ranges & rule IPC
+    │   ├── ScreenTimeService.qml  # Singleton coordinating live HUD polling, calendar/aggregates & rule IPC
     │   ├── ScreenTimePanel.qml    # Top-right HUD with today's live bar & application breakdown
-    │   └── ScreenTimeDashboard.qml# Full-screen two-level tree dashboard, Promote/Unpromote & Add Rule form
+    │   └── ScreenTimeDashboard.qml# Full-screen calendar & two-level tree dashboard, Promote/Unpromote & Rules
+    │
+    ├── tasks/                     # Google Tasks & Calendar integration
+    │   ├── qmldir                 # Tasks module exports
+    │   ├── google_tasks.py        # OAuth2 PKCE backend & reminder notifications
+    │   ├── TasksService.qml       # Singleton coordinating sync, tasks & calendar events
+    │   ├── CalendarPanel.qml      # Top-bar calendar & agenda popup
+    │   ├── GoogleTasksWidget.qml  # Desktop bottom-layer tasks widget
+    │   └── GoogleTasksApp.qml     # Full-screen Google Tasks overlay
+    │
+    ├── miner/                     # Bitcoin lottery slot machine widget
+    │   ├── qmldir                 # Miner module exports
+    │   ├── mining_daemon.py       # Stratum V1 solo lottery miner daemon
+    │   ├── MinerService.qml       # Singleton bridging miner daemon & UI
+    │   └── LotteryMinerWidget.qml # Desktop bottom-layer slot machine widget
     │
     ├── notifications/             # Notification subsystem & Action Center
     │   ├── qmldir                 # Notifications module exports
@@ -442,7 +477,8 @@ Rushell/
     │
     ├── lockscreen/                # Wayland session locker
     │   ├── qmldir                 # Lock screen module exports
-    │   └── LockScreen.qml         # PAM session lock, avatar, clock, weather & media seek bar
+    │   ├── LockScreen.qml         # PAM session lock, clock, weather & media seek bar
+    │   └── LooiEyes.qml           # Animated LOOI robot eyes component
     │
     └── wallpaper/                 # Wallpaper manager & picker
         ├── qmldir                 # Wallpaper module exports
@@ -502,7 +538,20 @@ sudo pacman -S --needed \
 
 ## Installation & Setup
 
-### 1. Clone the Repository
+### Arch Linux Package (`PKGBUILD`)
+
+Rushell includes an Arch Linux `PKGBUILD` that installs system files to `/usr/share/rushell/` and `/usr/bin/rushell` while keeping user state in `~/.config/rushell/` and `~/.local/share/rushell/`:
+
+```bash
+makepkg -si
+rushell setup-hypr   # Opt-in Hyprland setup: fresh, integrate existing, or manual
+```
+
+See [docs/PACKAGING.md](docs/PACKAGING.md) for full details on dependencies, file layout, Hyprland integration modes, and uninstallation.
+
+### Manual / Development Setup
+
+#### 1. Clone the Repository
 
 Clone Rushell into your preferred directory (for example, inside `~/VSCode/Rushell` or `~/.config/quickshell/rushell`):
 
@@ -511,7 +560,7 @@ git clone https://github.com/your-username/Rushell.git ~/VSCode/Rushell
 cd ~/VSCode/Rushell
 ```
 
-### 2. Verify Directory Structure
+#### 2. Verify Directory Structure
 
 Ensure standard user directories exist for wallpapers, screenshots, and recordings:
 
@@ -523,7 +572,7 @@ mkdir -p ~/Videos/Recordings
 
 Add a few `.jpg` or `.png` wallpapers to `~/Pictures/Wallpapers` to populate the wallpaper picker!
 
-### 3. Test Run in Interactive Mode
+#### 3. Test Run in Interactive Mode
 
 Launch Rushell in foreground mode to verify that all modules load without errors:
 
@@ -536,78 +585,39 @@ chmod +x run.sh
 
 ## Hyprland Integration
 
-### 1. Autostart Rushell
+Rushell ships ready-to-use Hyprland Lua configs under `hypr/` (installed to `/usr/share/rushell/hypr/`):
 
-Add the following to your `~/.config/hypr/hyprland.conf`:
+- **`hypr/rushell.lua`**: All-in-one Rushell module (autostart via `rushell --daemon`, `awww` and Qt/Wayland env vars, compositor frame/blur/lockscreen defaults, `org.quickshell` window rule, layer blur rules, and Rushell IPC keybindings).
+- **`hypr/hyprland.lua`**: Complete starter Hyprland Lua config for fresh installations (loads `require("rushell")` first, then sets essential monitor, input, animation, and window/workspace defaults).
 
-```ini
-# Start Rushell as a background daemon
-exec-once = /home/rudr/VSCode/Rushell/run.sh -d
+### Opt-In Setup (Arch Package)
+
+After installing the package, choose one of three opt-in modes (existing files are never overwritten without explicit confirmation, and timestamped backups are always preserved):
+
+```bash
+rushell setup-hypr              # Interactive menu
+rushell setup-hypr --integrate  # Add require("rushell") at the top of existing ~/.config/hypr/hyprland.lua
+rushell setup-hypr --fresh      # Install starter hyprland.lua + rushell.lua
+rushell setup-hypr --manual     # Print manual instructions without modifying files
 ```
 
-### 2. Layer Rules (Blur & Transparency)
+### Override Order (`~/.config/hypr/hyprland.lua`)
 
-To achieve translucent liquid glass aesthetics with background compositor blur, add these layer rules to your `hyprland.conf`:
-
-```ini
-# Blur the Rushell desktop overlays, launcher, and lockscreen
-layerrule = blur, rushell-backdrop.*
-layerrule = ignorealpha 0.2, rushell-backdrop.*
-
-layerrule = blur, rushell-backdrop-lockscreen
-layerrule = ignorealpha 0.2, rushell-backdrop-lockscreen
-
-layerrule = blur, rushell-backdrop-power
-layerrule = ignorealpha 0.2, rushell-backdrop-power
-
-layerrule = blur, rushell-backdrop-screentime
-layerrule = ignorealpha 0.2, rushell-backdrop-screentime
-```
-
-### 3. Keybindings (Hyprland Config)
-
-Bind Rushell's IPC calls or global shortcuts in your `hyprland.conf`:
-
-```ini
-# App Launcher (Super / Win key or Super + Space)
-bind = SUPER, SUPER_L, exec, quickshell ipc call launcher toggle
-bind = SUPER, Space, exec, quickshell ipc call launcher toggle
-
-# Power Options Dialog (Super + Escape or Super + Backspace)
-bind = SUPER, Escape, exec, quickshell ipc call power toggle
-
-# Screen Time Dashboard (Super + Alt + S)
-bind = SUPER ALT, S, exec, quickshell ipc call screentime toggle
-
-# Lock Screen (Super + L)
-bind = SUPER, L, exec, quickshell ipc call lockscreen lock
-
-# Wallpaper Picker (Super + Alt + W)
-bind = SUPER ALT, W, exec, quickshell ipc call wallpaper toggle
-
-# Theme Switcher (Dark / Light toggle)
-bind = SUPER ALT, T, exec, quickshell ipc call theme toggle
-
-# Action Center Toggle
-bind = SUPER, N, exec, quickshell ipc call shell toggleActionCenter
-```
-
-_If you use Hyprland's Lua configuration (`keybinds.lua`), bind them via `hl.dsp.exec_cmd`:_
+Place `require("rushell")` at the **top** of `~/.config/hypr/hyprland.lua` so any `require(...)` or `hl.*` configuration after it overrides Rushell defaults:
 
 ```lua
-create_bind("SUPER + SUPER_L", hl.dsp.exec_cmd("quickshell ipc call launcher toggle"), release)
-create_bind("SUPER + ESCAPE", hl.dsp.exec_cmd("quickshell ipc call power toggle"))
-create_bind("SUPER + ALT + S", hl.dsp.exec_cmd("quickshell ipc call screentime toggle"))
-create_bind("SUPER + L", hl.dsp.exec_cmd("quickshell ipc call lockscreen lock"))
-create_bind("SUPER + ALT + W", hl.dsp.exec_cmd("quickshell ipc call wallpaper toggle"))
-create_bind("SUPER + ALT + T", hl.dsp.exec_cmd("quickshell ipc call theme toggle"))
+require("rushell")
+
+-- Anything required or configured below overrides Rushell defaults
+require("hyprland.general")
+require("hyprland.keybinds")
 ```
 
 ---
 
 ## Inter-Process Communication (IPC) Reference
 
-Rushell exposes a rich IPC interface via `quickshell ipc call <target> <method> [args...]`. You can invoke these commands from the terminal, shell scripts, or Hyprland keybindings:
+Rushell exposes a rich IPC interface via `rushell ipc call <target> <method> [args...]` (or `quickshell ipc call <target> <method> [args...]`). You can invoke these commands from the terminal, shell scripts, or Hyprland keybindings:
 
 | Target       | Method          | Arguments             | Description                                                  |
 | :----------- | :-------------- | :-------------------- | :----------------------------------------------------------- |
@@ -621,6 +631,13 @@ Rushell exposes a rich IPC interface via `quickshell ipc call <target> <method> 
 | `screentime` | `toggle`        | —                     | Toggles the full-screen Screen Time analytics dashboard.     |
 | `screentime` | `open`          | —                     | Opens the Screen Time dashboard.                             |
 | `screentime` | `close`         | —                     | Closes the Screen Time dashboard.                            |
+| `tasks`      | `toggle`        | —                     | Toggles the Google Tasks overlay.                            |
+| `tasks`      | `open`          | —                     | Opens the Google Tasks overlay.                              |
+| `tasks`      | `close`         | —                     | Closes the Google Tasks overlay.                             |
+| `osk`        | `toggle`        | —                     | Toggles the on-screen keyboard.                              |
+| `osk`        | `open`          | —                     | Opens the on-screen keyboard.                                |
+| `osk`        | `close`         | —                     | Closes the on-screen keyboard.                               |
+| `osk`        | `toggleEmoji`   | —                     | Toggles the emoji picker view.                               |
 | `lockscreen` | `lock`          | —                     | Immediately engages the session lock screen.                 |
 | `lockscreen` | `unlock`        | —                     | Unlocks the session (called internally upon valid PAM auth). |
 | `lockscreen` | `toggle`        | —                     | Toggles the lock screen state.                               |

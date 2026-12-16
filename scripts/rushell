@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Rushell desktop shell launcher
+
+set -euo pipefail
+
+RUSHELL_VERSION="0.1.0"
+SHARE_DIR="${RUSHELL_SHARE_DIR:-/usr/share/rushell}"
+SHELL_QML="${SHARE_DIR}/shell.qml"
+SCREENTIME_DAEMON="${SHARE_DIR}/modules/screentime/screentime_daemon.py"
+HYPR_SETUP="${SHARE_DIR}/scripts/rushell-hypr-setup.sh"
+
+# Allow running directly from a local source checkout if /usr/share/rushell is absent
+if [[ ! -f "$SHELL_QML" ]]; then
+    SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+    REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
+    if [[ -f "$REPO_ROOT/shell.qml" ]]; then
+        SHARE_DIR="$REPO_ROOT"
+        SHELL_QML="$SHARE_DIR/shell.qml"
+        SCREENTIME_DAEMON="$SHARE_DIR/modules/screentime/screentime_daemon.py"
+        HYPR_SETUP="$SHARE_DIR/scripts/rushell-hypr-setup.sh"
+    fi
+fi
+
+print_help() {
+    cat <<'EOF'
+Usage: rushell [OPTIONS | COMMAND]
+
+Commands:
+  (default)             Launch Rushell (replaces any running Rushell instance)
+  -d, --daemon          Launch Rushell detached in the background
+  stop, kill            Stop the running Rushell instance
+  ipc <args...>         Forward IPC commands to the running Rushell instance
+  setup-hypr [args...]  Opt-in Hyprland configuration setup (fresh / integrate / manual)
+  screentime [args...]  Run or query the Screen Time daemon directly
+  -V, --version         Show Rushell and Quickshell versions
+  -h, --help            Show this help message
+
+Launch Options:
+  --no-screentime       Do not auto-start screentime_daemon.py on launch
+EOF
+}
+
+ensure_user_dirs() {
+    mkdir -p \
+        "${XDG_CONFIG_HOME:-$HOME/.config}/rushell" \
+        "${XDG_DATA_HOME:-$HOME/.local/share}/rushell" \
+        "${XDG_STATE_HOME:-$HOME/.local/state}/rushell" \
+        "${XDG_CACHE_HOME:-$HOME/.cache}/rushell" \
+        "${HOME}/Pictures/Wallpapers" \
+        "${HOME}/Pictures/Screenshots" \
+        "${HOME}/Videos/Recordings"
+}
+
+ensure_screentime_daemon() {
+    if [[ -f "$SCREENTIME_DAEMON" ]] && command -v python3 >/dev/null 2>&1; then
+        # screentime_daemon.py uses an flock lockfile and exits 0 immediately if already running
+        nohup python3 "$SCREENTIME_DAEMON" >/dev/null 2>&1 &
+        disown 2>/dev/null || true
+    fi
+}
+
+cmd="${1:-}"
+
+case "$cmd" in
+    -h|--help|help)
+        print_help
+        exit 0
+        ;;
+    -V|--version|version)
+        echo "rushell ${RUSHELL_VERSION}"
+        quickshell --version 2>/dev/null || true
+        exit 0
+        ;;
+    stop|kill)
+        exec quickshell kill -p "$SHELL_QML"
+        ;;
+    ipc)
+        shift
+        exec quickshell ipc -p "$SHELL_QML" "$@"
+        ;;
+    setup-hypr)
+        shift
+        if [[ ! -x "$HYPR_SETUP" && ! -f "$HYPR_SETUP" ]]; then
+            echo "Error: Hyprland setup script not found at $HYPR_SETUP" >&2
+            exit 1
+        fi
+        exec bash "$HYPR_SETUP" "$@"
+        ;;
+    screentime)
+        shift
+        if [[ ! -f "$SCREENTIME_DAEMON" ]]; then
+            echo "Error: screentime_daemon.py not found at $SCREENTIME_DAEMON" >&2
+            exit 1
+        fi
+        exec python3 "$SCREENTIME_DAEMON" "$@"
+        ;;
+esac
+
+if [[ ! -f "$SHELL_QML" ]]; then
+    echo "Error: Rushell entry point not found at $SHELL_QML" >&2
+    exit 1
+fi
+
+daemon_mode=false
+start_screentime=true
+qs_args=()
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -d|--daemon)
+            daemon_mode=true
+            shift
+            ;;
+        --no-screentime)
+            start_screentime=false
+            shift
+            ;;
+        *)
+            qs_args+=("$1")
+            shift
+            ;;
+    esac
+done
+
+# Ensure required XDG and media directories exist for the current user
+ensure_user_dirs
+
+# Kill any existing instance running this shell entry point
+quickshell kill -p "$SHELL_QML" 2>/dev/null || true
+
+if [[ "$start_screentime" == true ]]; then
+    ensure_screentime_daemon
+fi
+
+if [[ "$daemon_mode" == true ]]; then
+    exec quickshell -p "$SHELL_QML" -d "${qs_args[@]}"
+else
+    exec quickshell -p "$SHELL_QML" "${qs_args[@]}"
+fi

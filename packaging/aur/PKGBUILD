@@ -1,0 +1,98 @@
+# Maintainer: rudraksha007
+pkgname=rushell
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Fluid Wayland desktop shell built with Quickshell for Hyprland"
+arch=('any')
+url="https://github.com/rudraksha007/Rushell"
+license=('LicenseRef-custom')
+depends=(
+    'quickshell'
+    'hyprland'
+    'python'
+    'bash'
+    'pipewire-pulse'
+    'wireplumber'
+    'inotify-tools'
+    'procps-ng'
+    'psmisc'
+    'pciutils'
+    'curl'
+    'ttf-font-nerd'
+)
+optdepends=(
+    'awww: animated wallpaper daemon and transitions'
+    'gpu-screen-recorder: screen recording action in Action Center'
+    'hyprshot: region screenshot capture in Action Center'
+    'python-requests: Google Tasks and Calendar integration'
+    'libnotify: desktop reminder notifications for Google Tasks'
+    'xdg-utils: browser OAuth login flow for Google Tasks'
+    'networkmanager: Wi-Fi management panel'
+    'bluez: Bluetooth management panel'
+    'upower: battery and power profile telemetry'
+    'polkit: privilege elevation for hardware toggles'
+    'noto-fonts: recommended UI typography fallback'
+)
+install=rushell.install
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+    cd "$srcdir/Rushell-${pkgver}"
+
+    local share_dir="$pkgdir/usr/share/rushell"
+    local doc_dir="$pkgdir/usr/share/doc/rushell"
+
+    install -dm755 "$share_dir" "$doc_dir" "$pkgdir/usr/bin"
+
+    # Entry point
+    install -Dm644 shell.qml "$share_dir/shell.qml"
+
+    # First-party QML modules, qmldir files, Python daemons/services, and module resources
+    while IFS= read -r -d '' file; do
+        local rel="${file#./}"
+        local mode=644
+        if [[ "$file" == *.py || -x "$file" ]]; then
+            mode=755
+        fi
+        install -Dm"$mode" "$file" "$share_dir/$rel"
+    done < <(
+        find ./modules -type f \
+            ! -path '*/__pycache__/*' \
+            ! -name '*.pyc' \
+            ! -name 'test_*.py' \
+            ! -name 'temp_*' \
+            -print0
+    )
+
+    # Themes
+    while IFS= read -r -d '' file; do
+        local rel="${file#./}"
+        install -Dm644 "$file" "$share_dir/$rel"
+    done < <(find ./themes -type f -print0)
+
+    # Assets (if present)
+    if [[ -d ./assets ]]; then
+        while IFS= read -r -d '' file; do
+            local rel="${file#./}"
+            install -Dm644 "$file" "$share_dir/$rel"
+        done < <(find ./assets -type f -print0)
+    fi
+
+    # Default Hyprland Lua configuration templates
+    while IFS= read -r -d '' file; do
+        local rel="${file#./}"
+        install -Dm644 "$file" "$share_dir/$rel"
+    done < <(find ./hypr -type f -print0)
+
+    # Launcher and opt-in Hyprland setup script
+    install -Dm755 scripts/rushell "$pkgdir/usr/bin/rushell"
+    install -Dm755 scripts/rushell-hypr-setup.sh "$share_dir/scripts/rushell-hypr-setup.sh"
+    ln -s "/usr/share/rushell/scripts/rushell-hypr-setup.sh" "$pkgdir/usr/bin/rushell-hypr-setup"
+
+    # Documentation
+    install -Dm644 README.md "$doc_dir/README.md"
+    if [[ -f docs/PACKAGING.md ]]; then
+        install -Dm644 docs/PACKAGING.md "$doc_dir/PACKAGING.md"
+    fi
+}

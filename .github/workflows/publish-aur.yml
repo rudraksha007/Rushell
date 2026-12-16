@@ -1,0 +1,170 @@
+name: Publish to AUR
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aur-publish
+  cancel-in-progress: false
+
+jobs:
+  publish-aur:
+    name: Build, Validate, and Publish rushell to AUR
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Install packaging and SSH tools
+        run: |
+          pacman -Syu --noconfirm --needed git openssh curl namcap
+          id -u builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
+
+      - name: Extract packaging/aur subtree
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+          SPLIT_SHA="$(git subtree split --prefix=packaging/aur HEAD)"
+          if [[ -z "$SPLIT_SHA" ]]; then
+            echo "::error::git subtree split returned an empty SHA for packaging/aur" >&2
+            exit 1
+          fi
+
+          rm -rf /tmp/aur-repo
+          git init -b master /tmp/aur-repo
+          git -C /tmp/aur-repo fetch "$GITHUB_WORKSPACE" "$SPLIT_SHA"
+          git -C /tmp/aur-repo checkout -B master FETCH_HEAD
+
+          test -f /tmp/aur-repo/PKGBUILD
+          test -f /tmp/aur-repo/rushell.install
+
+      - name: Update pkgver, download source archive, and compute SHA-256
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          PKGVER="${TAG#v}"
+
+          if [[ ! "$PKGVER" =~ ^[0-9]+(\.[0-9]+)*([._a-zA-Z0-9]+)?$ ]]; then
+            echo "::error::Tag '${TAG}' produces invalid Arch pkgver '${PKGVER}'" >&2
+            exit 1
+          fi
+
+          ARCHIVE_URL="https://github.com/${{ github.repository }}/archive/refs/tags/${TAG}.tar.gz"
+          ARCHIVE_PATH="/tmp/aur-repo/rushell-${PKGVER}.tar.gz"
+
+          curl -fsSL --retry 3 --retry-delay 2 -o "$ARCHIVE_PATH" "$ARCHIVE_URL"
+          SHA256="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
+
+          if [[ ! "$SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Failed to compute valid SHA-256 checksum" >&2
+            exit 1
+          fi
+
+          sed -i -E "s/^pkgver=.*/pkgver=${PKGVER}/" /tmp/aur-repo/PKGBUILD
+          sed -i -E "s/^pkgrel=.*/pkgrel=1/" /tmp/aur-repo/PKGBUILD
+          sed -i -E "s/^sha256sums=\(.*/sha256sums=('${SHA256}')/" /tmp/aur-repo/PKGBUILD
+
+          grep -qx "pkgver=${PKGVER}" /tmp/aur-repo/PKGBUILD
+          grep -qx "sha256sums=('${SHA256}')" /tmp/aur-repo/PKGBUILD
+
+      - name: Generate .SRCINFO, validate with namcap, and test makepkg build
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          PKGVER="${TAG#v}"
+
+          chown -R builder:builder /tmp/aur-repo
+
+          su - builder -c '
+            set -euo pipefail
+            cd /tmp/aur-repo
+            makepkg --printsrcinfo > .SRCINFO
+            namcap PKGBUILD
+            makepkg -f --nodeps --noconfirm
+          '
+
+          grep -q "pkgver = ${PKGVER}" /tmp/aur-repo/.SRCINFO
+          grep -q "pkgname = rushell" /tmp/aur-repo/.SRCINFO
+
+          PKG_FILE="$(ls /tmp/aur-repo/rushell-"${PKGVER}"-1-any.pkg.tar.* | head -n1)"
+          test -f "$PKG_FILE"
+
+          # Verify expected package contents
+          PKG_LIST="$(tar -tf "$PKG_FILE")"
+          grep -qx "usr/bin/rushell" <<<"$PKG_LIST"
+          grep -qx "usr/bin/rushell-hypr-setup" <<<"$PKG_LIST"
+          grep -qx "usr/share/rushell/shell.qml" <<<"$PKG_LIST"
+          grep -qx "usr/share/rushell/hypr/rushell.lua" <<<"$PKG_LIST"
+          grep -qx "usr/share/rushell/hypr/hyprland.lua" <<<"$PKG_LIST"
+
+          # Run namcap on built package archive (fail on errors)
+          NAMCAP_OUT="$(namcap "$PKG_FILE" || true)"
+          echo "$NAMCAP_OUT"
+          if grep -q " E: " <<<"$NAMCAP_OUT"; then
+            echo "::error::namcap reported packaging errors" >&2
+            exit 1
+          fi
+
+      - name: Publish extracted packaging files to AUR master
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_GIT_NAME: ${{ secrets.AUR_GIT_NAME }}
+          AUR_GIT_EMAIL: ${{ secrets.AUR_GIT_EMAIL }}
+        run: |
+          set +x
+          set -euo pipefail
+
+          if [[ -z "${AUR_SSH_PRIVATE_KEY:-}" ]]; then
+            echo "::error::AUR_SSH_PRIVATE_KEY secret is not configured" >&2
+            exit 1
+          fi
+
+          TAG="${GITHUB_REF_NAME}"
+          PKGVER="${TAG#v}"
+
+          # Clean build outputs so only AUR metadata files are committed
+          rm -rf /tmp/aur-repo/src /tmp/aur-repo/pkg /tmp/aur-repo/*.tar.gz /tmp/aur-repo/*.pkg.tar*
+
+          cd /tmp/aur-repo
+          git config user.name "${AUR_GIT_NAME:-${{ github.actor }}}"
+          git config user.email "${AUR_GIT_EMAIL:-${{ github.actor }}@users.noreply.github.com}"
+
+          # Configure SSH key without exposing secret material
+          umask 077
+          mkdir -p /root/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > /root/.ssh/id_aur
+          chmod 600 /root/.ssh/id_aur
+          ssh-keyscan -t ed25519,rsa aur.archlinux.org > /root/.ssh/known_hosts 2>/dev/null
+
+          export GIT_SSH_COMMAND="ssh -i /root/.ssh/id_aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+
+          git remote add aur ssh://aur@aur.archlinux.org/rushell.git
+
+          # Fast-forward cleanly on top of existing aur/master if already initialized
+          if git fetch aur master 2>/dev/null && git rev-parse --verify FETCH_HEAD >/dev/null 2>&1; then
+            git reset --soft FETCH_HEAD
+          fi
+
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Release rushell ${PKGVER}-1 (${TAG})"
+          fi
+
+          git push aur master
+
+      - name: Cleanup SSH credentials
+        if: always()
+        run: |
+          rm -f /root/.ssh/id_aur /root/.ssh/known_hosts
+          rm -rf /tmp/aur-repo

@@ -1,12 +1,9 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Services.Notifications
 import Quickshell.Wayland
-import Quickshell.Widgets
 import ".."
 import "../bar"
 import "../notifications"
@@ -353,10 +350,47 @@ PanelWindow {
         focusMode: frameWindow.focusMode && !frameWindow.mediaExpanded
     }
 
+    // Fullscreen detection for this screen (true fullscreen covers WlrLayer.Top, so OSDs switch to Overlay)
+    readonly property var hyprMonitor: {
+        let list = Hyprland.monitors ? Hyprland.monitors.values : null;
+        if (list && frameWindow.screen) {
+            for (let i = 0; i < list.length; i++) {
+                if (list[i].name === frameWindow.screen.name) return list[i];
+            }
+        }
+        return Hyprland.monitorFor(frameWindow.screen);
+    }
+    readonly property var hyprWorkspace: hyprMonitor ? hyprMonitor.activeWorkspace : null
+    readonly property bool isFullscreen: {
+        let ws = hyprWorkspace;
+        if (!ws || !ws.hasFullscreen) return false;
+        let toplevels = ws.toplevels ? ws.toplevels.values : null;
+        if (toplevels && toplevels.length > 0) {
+            let sawFullscreenField = false;
+            for (let i = 0; i < toplevels.length; i++) {
+                let obj = toplevels[i].lastIpcObject;
+                if (obj && obj.fullscreen !== undefined) {
+                    sawFullscreenField = true;
+                    if (obj.fullscreen === true || (Number(obj.fullscreen) & 2) !== 0) {
+                        return true;
+                    }
+                }
+            }
+            if (sawFullscreenField) return false;
+        }
+        return true;
+    }
+
     // Special workspace detection for subtle golden frame tint
     property bool specialWorkspaceActive: false
     readonly property bool inSpecialWorkspace: specialWorkspaceActive
         || (Hyprland.focusedWorkspace && (Hyprland.focusedWorkspace.id < 0 || (Hyprland.focusedWorkspace.name && Hyprland.focusedWorkspace.name.startsWith("special:"))))
+
+    Component.onCompleted: {
+        Hyprland.refreshMonitors();
+        Hyprland.refreshWorkspaces();
+        Hyprland.refreshToplevels();
+    }
 
     Connections {
         target: Hyprland
@@ -364,6 +398,13 @@ PanelWindow {
             if (event.name === "activespecial" || event.name === "activespecialv2") {
                 let parts = event.data.split(",");
                 frameWindow.specialWorkspaceActive = parts.length > 0 && parts[0].trim().length > 0;
+            } else if (event.name === "fullscreen"
+                    || event.name === "workspace" || event.name === "workspacev2"
+                    || event.name === "focusedmon" || event.name === "focusedmonv2"
+                    || event.name === "openwindow" || event.name === "closewindow"
+                    || event.name === "movewindow" || event.name === "movewindowv2") {
+                Hyprland.refreshWorkspaces();
+                Hyprland.refreshToplevels();
             }
         }
     }
@@ -457,6 +498,23 @@ PanelWindow {
         implicitHeight: Theme.barHeight - 6
         color: "transparent"
         mask: Region {}
+    }
+
+    // Separate Overlay-layer OSD/notification window shown ONLY when a fullscreen app covers ShellFrame
+    FullscreenOsdOverlay {
+        screen: frameWindow.screen
+        fullscreenActive: frameWindow.isFullscreen
+        activeNotifications: frameWindow.activeNotifications
+        activeAlerts: frameWindow.activeAlerts
+        osdOpen: frameWindow.osdOpen
+        osdIcon: frameWindow.osdIcon
+        osdValue: frameWindow.osdValue
+        osdLabel: frameWindow.osdLabel
+        osdAccent: frameWindow.osdAccent
+        privacyNotchOpen: frameWindow.privacyNotchOpen
+        privacyNotchDevice: frameWindow.privacyNotchDevice
+        privacyNotchApp: frameWindow.privacyNotchApp
+        onDismissNotification: uid => frameWindow.removeNotification(uid)
     }
 
     // Thin ambient glow along the OUTSIDE edges of the main frame
@@ -982,7 +1040,7 @@ PanelWindow {
             opacity: (frameWindow.activeDropdown === "" && frameWindow.activeNotifications.length > 0) ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
-            ColumnLayout {
+            NotificationToastList {
                 id: notifStackCol
                 anchors {
                     top: parent.top
@@ -992,161 +1050,8 @@ PanelWindow {
                     leftMargin: 10
                     rightMargin: 10
                 }
-                spacing: 8
-
-                Repeater {
-                    model: frameWindow.activeNotifications
-
-                    delegate: Rectangle {
-                        id: notifToastCard
-                        required property var modelData
-
-                        Layout.fillWidth: true
-                        implicitHeight: Math.max(72, notifRow.implicitHeight + 18)
-                        radius: 12
-                        color: notifCardMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.04)
-                        border.color: Theme.outlineVariant
-                        border.width: 1
-                        clip: true
-
-                        Behavior on color { ColorAnimation { duration: 140 } }
-
-                        Connections {
-                            target: notifToastCard.modelData ? notifToastCard.modelData.notif : null
-                            function onClosed() {
-                                if (notifToastCard.modelData) {
-                                    frameWindow.removeNotification(notifToastCard.modelData.uid);
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            id: notifCardMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                let n = notifToastCard.modelData ? notifToastCard.modelData.notif : null;
-                                if (n) {
-                                    if (n.actions && n.actions.length > 0) {
-                                        let defAct = n.actions.find(a => a.identifier === "default") || n.actions[0];
-                                        if (defAct) defAct.invoke();
-                                    }
-                                    n.dismiss();
-                                }
-                                if (notifToastCard.modelData) {
-                                    frameWindow.removeNotification(notifToastCard.modelData.uid);
-                                }
-                            }
-                        }
-
-                        RowLayout {
-                            id: notifRow
-                            anchors {
-                                fill: parent
-                                leftMargin: 10
-                                rightMargin: 10
-                                topMargin: 9
-                                bottomMargin: 9
-                            }
-                            spacing: 10
-
-                            Rectangle {
-                                Layout.preferredWidth: 38
-                                Layout.preferredHeight: 38
-                                radius: 10
-                                color: Theme.bgElevated
-                                clip: true
-
-                                IconImage {
-                                    id: notifIconImg
-                                    anchors.centerIn: parent
-                                    implicitSize: 24
-                                    source: (notifToastCard.modelData && notifToastCard.modelData.notif)
-                                        ? (notifToastCard.modelData.notif.appIcon || notifToastCard.modelData.notif.image || "")
-                                        : ""
-                                    visible: source.toString().length > 0
-                                }
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    visible: !notifIconImg.visible
-                                    text: "󰂚"
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 17
-                                    color: Theme.accent
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                spacing: 2
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        Layout.preferredWidth: 0
-                                        elide: Text.ElideRight
-                                        text: (notifToastCard.modelData && notifToastCard.modelData.notif)
-                                            ? notifToastCard.modelData.notif.appName
-                                            : ""
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 10
-                                        font.weight: Font.DemiBold
-                                        color: Theme.accent
-                                    }
-
-                                    Text {
-                                        text: "✕"
-                                        font.pixelSize: 10
-                                        color: Theme.textMuted
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                if (notifToastCard.modelData) {
-                                                    frameWindow.removeNotification(notifToastCard.modelData.uid);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 0
-                                    elide: Text.ElideRight
-                                    text: (notifToastCard.modelData && notifToastCard.modelData.notif)
-                                        ? notifToastCard.modelData.notif.summary
-                                        : ""
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fontSizeNormal
-                                    font.bold: true
-                                    color: Theme.textPrimary
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 0
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: 3
-                                    elide: Text.ElideRight
-                                    text: (notifToastCard.modelData && notifToastCard.modelData.notif)
-                                        ? notifToastCard.modelData.notif.body
-                                        : ""
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fontSizeSmall
-                                    color: Theme.textSecondary
-                                    visible: text.length > 0
-                                }
-                            }
-                        }
-                    }
-                }
+                notifications: frameWindow.activeNotifications
+                onDismissRequested: uid => frameWindow.removeNotification(uid)
             }
         }
     }
@@ -1161,7 +1066,7 @@ PanelWindow {
         clip: true
         visible: frameWindow.alertH > 1
 
-        ColumnLayout {
+        AlertToastList {
             id: alertStackCol
             anchors {
                 top: parent.top
@@ -1171,69 +1076,9 @@ PanelWindow {
                 leftMargin: 10
                 rightMargin: 10
             }
-            spacing: 6
+            alerts: frameWindow.activeAlerts
             opacity: frameWindow.activeAlerts.length > 0 ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-
-            Repeater {
-                model: frameWindow.activeAlerts
-
-                delegate: Rectangle {
-                    id: alertCard
-                    required property var modelData
-
-                    Layout.fillWidth: true
-                    implicitHeight: Math.max(48, alertRow.implicitHeight + 12)
-                    radius: 10
-                    color: Qt.rgba(1, 1, 1, 0.04)
-                    border.color: Theme.outlineVariant
-                    border.width: 1
-
-                    RowLayout {
-                        id: alertRow
-                        anchors {
-                            fill: parent
-                            leftMargin: 12
-                            rightMargin: 12
-                            topMargin: 6
-                            bottomMargin: 6
-                        }
-                        spacing: 10
-
-                        Text {
-                            text: alertCard.modelData ? alertCard.modelData.icon : ""
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 20
-                            color: alertCard.modelData ? alertCard.modelData.accent : Theme.accent
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 1
-
-                            Text {
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                text: alertCard.modelData ? alertCard.modelData.title : ""
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontSizeTitle
-                                font.weight: Font.DemiBold
-                                color: Theme.textPrimary
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                text: alertCard.modelData ? alertCard.modelData.detail : ""
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontSizeSmall
-                                color: Theme.textSecondary
-                                visible: text.length > 0
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1306,48 +1151,18 @@ PanelWindow {
         clip: true
         visible: frameWindow.osdH > 1
 
-        RowLayout {
+        OsdBarContent {
             anchors {
                 fill: parent
                 leftMargin: 16
                 rightMargin: 16
             }
-            spacing: 10
+            icon: frameWindow.osdIcon
+            value: frameWindow.osdValue
+            label: frameWindow.osdLabel
+            accentColor: frameWindow.osdAccent
             opacity: frameWindow.osdOpen ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 120 } }
-
-            Text {
-                text: frameWindow.osdIcon
-                font.family: Theme.fontFamily
-                font.pixelSize: 18
-                color: frameWindow.osdAccent
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 6
-                radius: 3
-                color: Theme.bgElevated
-
-                Rectangle {
-                    width: parent.width * Math.max(0, Math.min(1, frameWindow.osdValue))
-                    height: parent.height
-                    radius: 3
-                    color: frameWindow.osdAccent
-
-                    Behavior on width { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-                }
-            }
-
-            Text {
-                text: frameWindow.osdLabel
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall
-                font.weight: Font.DemiBold
-                color: Theme.textPrimary
-                Layout.preferredWidth: 36
-                horizontalAlignment: Text.AlignRight
-            }
         }
     }
 
@@ -1376,40 +1191,17 @@ PanelWindow {
             }
         }
 
-        RowLayout {
+        PrivacyAlertContent {
             anchors {
                 fill: parent
                 leftMargin: 16
                 rightMargin: 16
             }
-            spacing: 10
+            deviceType: frameWindow.privacyNotchDevice
+            appName: frameWindow.privacyNotchApp
             visible: !frameWindow.calendarOpen && frameWindow.privacyNotchOpen
             opacity: (!frameWindow.calendarOpen && frameWindow.privacyNotchOpen) ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 150 } }
-
-            Rectangle {
-                Layout.preferredWidth: 8
-                Layout.preferredHeight: 8
-                radius: 4
-                color: "#4ADE80"
-            }
-
-            Text {
-                text: frameWindow.privacyNotchDevice === "Camera" ? "󰄀" : "󰍬"
-                font.family: Theme.fontFamily
-                font.pixelSize: 16
-                color: "#4ADE80"
-            }
-
-            Text {
-                Layout.fillWidth: true
-                text: frameWindow.privacyNotchApp + " using " + frameWindow.privacyNotchDevice
-                elide: Text.ElideRight
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fontSizeSmall
-                font.weight: Font.DemiBold
-                color: Theme.textPrimary
-            }
         }
     }
 

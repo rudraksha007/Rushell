@@ -6,7 +6,8 @@ import Quickshell.Wayland
 import ".."
 
 // Full-screen dimmed + blurred Screen Time Dashboard:
-// Dynamic two-level tree, <10m "Others" bucket, One-Click Promote/Unpromote,
+// Calendar-based per-day screen time viewer, separate 7-day & 30-day aggregates,
+// dynamic two-level tree, <10m "Others" bucket, One-Click Promote/Unpromote,
 // and Manual Custom Split Rule form wired to screentime_daemon.py IPC.
 WlrLayershell {
     id: dashboardWindow
@@ -16,6 +17,113 @@ WlrLayershell {
     property bool showRuleForm: false
     property string hoveredBarGroup: ""
     property string hoveredBarDetail: ""
+
+    // Calendar state
+    property int viewYear: (new Date()).getFullYear()
+    property int viewMonth: (new Date()).getMonth() // 0-indexed
+    readonly property string todayIso: ScreenTimeService.dateIso(0)
+
+    readonly property string monthTitle: {
+        const names = [
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
+        ];
+        return names[viewMonth] + " " + viewYear;
+    }
+
+    readonly property var calendarCells: {
+        let first = new Date(viewYear, viewMonth, 1);
+        let startOffset = (first.getDay() + 6) % 7; // Monday-start
+        let gridStart = new Date(viewYear, viewMonth, 1 - startOffset);
+        let today = dashboardWindow.todayIso;
+        let calMap = ScreenTimeService.calendarDays || ({});
+        let liveToday = Number(ScreenTimeService.todayTotalSeconds || 0);
+
+        let cells = [];
+        for (let i = 0; i < 42; i++) {
+            let d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+            let iso = ScreenTimeService.toIsoDate(d);
+            let secs = Number(calMap[iso] || 0);
+            if (iso === today) {
+                secs = Math.max(secs, liveToday);
+            }
+            cells.push({
+                iso: iso,
+                dayNum: d.getDate(),
+                year: d.getFullYear(),
+                month: d.getMonth(),
+                inMonth: d.getMonth() === viewMonth,
+                isToday: iso === today,
+                isFuture: iso > today,
+                seconds: secs,
+                label: ScreenTimeService.formatCalendarCompact(secs),
+                intensity: Math.min(1.0, secs / (8 * 3600))
+            });
+        }
+        return cells;
+    }
+
+    function refreshCalendarGrid(): void {
+        let cells = calendarCells;
+        if (cells.length === 42) {
+            ScreenTimeService.loadCalendar(cells[0].iso, cells[41].iso);
+        }
+    }
+
+    function syncCalendarMonthToIso(iso): void {
+        let d = ScreenTimeService.parseIsoDate(iso);
+        if (!d) return;
+        viewYear = d.getFullYear();
+        viewMonth = d.getMonth();
+    }
+
+    function prevMonth(): void {
+        if (viewMonth === 0) {
+            viewMonth = 11;
+            viewYear -= 1;
+        } else {
+            viewMonth -= 1;
+        }
+        refreshCalendarGrid();
+    }
+
+    function nextMonth(): void {
+        if (viewMonth === 11) {
+            viewMonth = 0;
+            viewYear += 1;
+        } else {
+            viewMonth += 1;
+        }
+        refreshCalendarGrid();
+    }
+
+    function goToday(): void {
+        let today = ScreenTimeService.dateIso(0);
+        syncCalendarMonthToIso(today);
+        ScreenTimeService.selectDate(today);
+        refreshCalendarGrid();
+    }
+
+    function selectCalendarDay(cell): void {
+        if (!cell || cell.isFuture) return;
+        if (cell.year !== viewYear || cell.month !== viewMonth) {
+            viewYear = cell.year;
+            viewMonth = cell.month;
+            refreshCalendarGrid();
+        }
+        ScreenTimeService.selectDate(cell.iso);
+    }
+
+    function stepSelectedDay(delta): void {
+        let baseIso = ScreenTimeService.rangePreset === "day"
+            ? (ScreenTimeService.selectedDate || todayIso)
+            : todayIso;
+        let nextIso = ScreenTimeService.shiftIsoDate(baseIso, delta);
+        if (nextIso > todayIso) return;
+        syncCalendarMonthToIso(nextIso);
+        ScreenTimeService.selectDate(nextIso);
+        refreshCalendarGrid();
+    }
 
     // Manual Rule Form state (Flow B)
     property string formMatchClass: "*"
@@ -43,8 +151,14 @@ WlrLayershell {
         ScreenTimeService.statusMessage = "";
         isOpen = true;
         contentVisible = true;
+        if (ScreenTimeService.rangePreset === "day") {
+            syncCalendarMonthToIso(ScreenTimeService.selectedDate || todayIso);
+        } else {
+            syncCalendarMonthToIso(todayIso);
+        }
         ScreenTimeService.refreshToday();
         ScreenTimeService.loadDashboard();
+        refreshCalendarGrid();
         focusScope.forceActiveFocus();
     }
 
@@ -111,8 +225,8 @@ WlrLayershell {
 
             Rectangle {
                 id: card
-                width: Math.min(960, parent.width - 80)
-                height: Math.min(760, parent.height - 80)
+                width: Math.min(1040, parent.width - 64)
+                height: Math.min(760, parent.height - 64)
                 anchors.centerIn: parent
                 radius: 22
                 color: Qt.rgba(0.09, 0.09, 0.12, 0.78)
@@ -175,13 +289,16 @@ WlrLayershell {
                             }
 
                             Text {
-                                text: "Range Total: " + ScreenTimeService.formatDuration(ScreenTimeService.dashboardTotalSeconds) +
-                                      (ScreenTimeService.rangePreset === "all"
-                                          ? " · All Recorded History"
-                                          : (" · " + ScreenTimeService.startDate +
-                                             (ScreenTimeService.endDate !== ScreenTimeService.startDate
-                                                 ? (" to " + ScreenTimeService.endDate)
-                                                 : "")))
+                                text: ScreenTimeService.rangePreset === "7d"
+                                    ? ("7-Day Aggregate: " + ScreenTimeService.formatDuration(ScreenTimeService.dashboardTotalSeconds) +
+                                       " · " + ScreenTimeService.startDate + " to " + ScreenTimeService.endDate)
+                                    : (ScreenTimeService.rangePreset === "30d"
+                                        ? ("30-Day Aggregate: " + ScreenTimeService.formatDuration(ScreenTimeService.dashboardTotalSeconds) +
+                                           " · " + ScreenTimeService.startDate + " to " + ScreenTimeService.endDate)
+                                        : ((ScreenTimeService.selectedDate === dashboardWindow.todayIso
+                                                ? "Today"
+                                                : ScreenTimeService.formatReadableDate(ScreenTimeService.selectedDate)) +
+                                           " · " + ScreenTimeService.formatDuration(ScreenTimeService.dashboardTotalSeconds)))
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: Theme.textMuted
@@ -190,55 +307,61 @@ WlrLayershell {
 
                         Item { Layout.fillWidth: true }
 
-                        // Date Range Presets
-                        Rectangle {
-                            implicitWidth: rangeRow.implicitWidth + 8
-                            implicitHeight: 34
-                            radius: 10
-                            color: Qt.rgba(1, 1, 1, 0.05)
-                            border.color: Qt.rgba(1, 1, 1, 0.10)
-                            border.width: 1
+                        // Separate Aggregate Buttons (7 Days / 30 Days)
+                        RowLayout {
+                            spacing: 6
 
-                            RowLayout {
-                                id: rangeRow
-                                anchors.centerIn: parent
-                                spacing: 4
+                            Text {
+                                text: "Aggregate:"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 10
+                                font.weight: Font.Medium
+                                color: Theme.textMuted
+                            }
 
-                                Repeater {
-                                    model: [
-                                        { id: "today", label: "Today" },
-                                        { id: "yesterday", label: "Yesterday" },
-                                        { id: "7d", label: "7 Days" },
-                                        { id: "30d", label: "30 Days" },
-                                        { id: "all", label: "All" }
-                                    ]
+                            Repeater {
+                                model: [
+                                    { id: "7d", label: "7 Days" },
+                                    { id: "30d", label: "30 Days" }
+                                ]
 
-                                    delegate: Rectangle {
-                                        id: presetBtn
-                                        required property var modelData
-                                        readonly property bool active: ScreenTimeService.rangePreset === modelData.id
+                                delegate: Rectangle {
+                                    id: aggBtn
+                                    required property var modelData
+                                    readonly property bool active: ScreenTimeService.rangePreset === modelData.id
 
-                                        implicitWidth: presetLbl.implicitWidth + 14
-                                        implicitHeight: 26
-                                        radius: 7
-                                        color: active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.24) : "transparent"
-                                        border.color: active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5) : "transparent"
-                                        border.width: 1
+                                    implicitWidth: aggLbl.implicitWidth + 18
+                                    implicitHeight: 34
+                                    radius: 10
+                                    color: active
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.24)
+                                        : (aggMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.05))
+                                    border.color: active
+                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                                        : Qt.rgba(1, 1, 1, 0.12)
+                                    border.width: 1
 
-                                        Text {
-                                            id: presetLbl
-                                            anchors.centerIn: parent
-                                            text: presetBtn.modelData.label
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: Theme.fontSizeSmall
-                                            font.bold: presetBtn.active
-                                            color: presetBtn.active ? Theme.accent : Theme.textSecondary
-                                        }
+                                    Text {
+                                        id: aggLbl
+                                        anchors.centerIn: parent
+                                        text: aggBtn.modelData.label
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fontSizeSmall
+                                        font.bold: aggBtn.active
+                                        color: aggBtn.active ? Theme.accent : Theme.textSecondary
+                                    }
 
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: ScreenTimeService.setRangePreset(presetBtn.modelData.id)
+                                    MouseArea {
+                                        id: aggMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (aggBtn.active) {
+                                                ScreenTimeService.selectDate(ScreenTimeService.selectedDate || dashboardWindow.todayIso);
+                                            } else {
+                                                ScreenTimeService.setRangePreset(aggBtn.modelData.id);
+                                            }
                                         }
                                     }
                                 }
@@ -318,6 +441,7 @@ WlrLayershell {
                                 onClicked: {
                                     ScreenTimeService.refreshToday();
                                     ScreenTimeService.loadDashboard();
+                                    dashboardWindow.refreshCalendarGrid();
                                 }
                             }
                         }
@@ -745,386 +869,775 @@ WlrLayershell {
                         }
                     }
 
-                    // Range Stacked Bar Overview
-                    Rectangle {
+                    // Main Split Body: Calendar (Left) + Day/Aggregate Breakdown (Right)
+                    RowLayout {
                         Layout.fillWidth: true
-                        implicitHeight: summaryInner.implicitHeight + 18
-                        radius: 14
-                        color: Qt.rgba(1, 1, 1, 0.04)
-                        border.color: Qt.rgba(1, 1, 1, 0.09)
-                        border.width: 1
+                        Layout.fillHeight: true
+                        spacing: 14
 
-                        ColumnLayout {
-                            id: summaryInner
-                            anchors {
-                                top: parent.top
-                                left: parent.left
-                                right: parent.right
-                                margins: 10
-                            }
-                            spacing: 8
+                        // Left Column: Per-Day Calendar Viewer
+                        Rectangle {
+                            id: calendarCard
+                            Layout.preferredWidth: 368
+                            Layout.fillHeight: true
+                            radius: 14
+                            color: Qt.rgba(1, 1, 1, 0.04)
+                            border.color: Qt.rgba(1, 1, 1, 0.09)
+                            border.width: 1
 
-                            Rectangle {
-                                id: rangeBar
-                                Layout.fillWidth: true
-                                implicitHeight: 14
-                                radius: 7
-                                color: Qt.rgba(1, 1, 1, 0.06)
-                                clip: true
+                            ColumnLayout {
+                                anchors {
+                                    fill: parent
+                                    margins: 14
+                                }
+                                spacing: 10
 
-                                Row {
-                                    anchors.fill: parent
-                                    spacing: 2
+                                // Month Navigation Header
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Rectangle {
+                                        implicitWidth: 28
+                                        implicitHeight: 28
+                                        radius: 8
+                                        color: prevMonthMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.05)
+                                        border.color: Qt.rgba(1, 1, 1, 0.10)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "‹"
+                                            font.pixelSize: 16
+                                            font.bold: true
+                                            color: Theme.textPrimary
+                                        }
+
+                                        MouseArea {
+                                            id: prevMonthMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: dashboardWindow.prevMonth()
+                                        }
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: dashboardWindow.monthTitle
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 14
+                                        font.bold: true
+                                        color: Theme.textPrimary
+                                    }
+
+                                    Rectangle {
+                                        implicitWidth: todayBtnLbl.implicitWidth + 14
+                                        implicitHeight: 26
+                                        radius: 8
+                                        color: (ScreenTimeService.rangePreset === "day" && ScreenTimeService.selectedDate === dashboardWindow.todayIso)
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
+                                            : (todayBtnMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.05))
+                                        border.color: (ScreenTimeService.rangePreset === "day" && ScreenTimeService.selectedDate === dashboardWindow.todayIso)
+                                            ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.5)
+                                            : Qt.rgba(1, 1, 1, 0.10)
+                                        border.width: 1
+
+                                        Text {
+                                            id: todayBtnLbl
+                                            anchors.centerIn: parent
+                                            text: "Today"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 11
+                                            font.weight: Font.DemiBold
+                                            color: Theme.accent
+                                        }
+
+                                        MouseArea {
+                                            id: todayBtnMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: dashboardWindow.goToday()
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        implicitWidth: 28
+                                        implicitHeight: 28
+                                        radius: 8
+                                        color: nextMonthMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.05)
+                                        border.color: Qt.rgba(1, 1, 1, 0.10)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "›"
+                                            font.pixelSize: 16
+                                            font.bold: true
+                                            color: Theme.textPrimary
+                                        }
+
+                                        MouseArea {
+                                            id: nextMonthMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: dashboardWindow.nextMonth()
+                                        }
+                                    }
+                                }
+
+                                // Weekday Labels
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
 
                                     Repeater {
-                                        model: ScreenTimeService.dashboardGroups
+                                        model: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+
+                                        delegate: Text {
+                                            required property string modelData
+                                            Layout.fillWidth: true
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: modelData
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 10
+                                            font.weight: Font.DemiBold
+                                            color: Theme.textMuted
+                                        }
+                                    }
+                                }
+
+                                // 6x7 Month Calendar Grid
+                                GridLayout {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    columns: 7
+                                    rowSpacing: 5
+                                    columnSpacing: 4
+
+                                    Repeater {
+                                        model: dashboardWindow.calendarCells
 
                                         delegate: Rectangle {
-                                            id: barSeg
+                                            id: calCell
                                             required property var modelData
-                                            readonly property int count: ScreenTimeService.dashboardGroups.length
-                                            readonly property real usableW: Math.max(0, rangeBar.width - Math.max(0, count - 1) * 2)
-                                            readonly property real share: ScreenTimeService.dashboardTotalSeconds > 0
-                                                ? (modelData.total_duration / ScreenTimeService.dashboardTotalSeconds)
-                                                : 0
 
-                                            width: Math.max(4, share * usableW)
-                                            height: rangeBar.height
-                                            radius: 4
-                                            color: modelData.color || Theme.accent
-                                            opacity: (dashboardWindow.hoveredBarGroup === "" || dashboardWindow.hoveredBarGroup === modelData.name) ? 1.0 : 0.45
-                                            Behavior on opacity { NumberAnimation { duration: 120 } }
+                                            readonly property bool isSelectedDay: ScreenTimeService.rangePreset === "day"
+                                                && modelData.iso === ScreenTimeService.selectedDate
+                                            readonly property bool inAggregateRange: ScreenTimeService.rangePreset !== "day"
+                                                && modelData.iso >= ScreenTimeService.startDate
+                                                && modelData.iso <= ScreenTimeService.endDate
 
-                                            MouseArea {
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                onEntered: {
-                                                    dashboardWindow.hoveredBarGroup = barSeg.modelData.name;
-                                                    dashboardWindow.hoveredBarDetail = barSeg.modelData.name + " — " +
-                                                        ScreenTimeService.formatDuration(barSeg.modelData.total_duration) +
-                                                        " (" + barSeg.modelData.percent + "%)";
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            Layout.minimumHeight: 50
+                                            radius: 9
+                                            color: isSelectedDay
+                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.26)
+                                                : (inAggregateRange
+                                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)
+                                                    : (!modelData.isFuture && cellMouse.containsMouse
+                                                        ? Qt.rgba(1, 1, 1, 0.09)
+                                                        : (modelData.seconds > 0
+                                                            ? Qt.rgba(1, 1, 1, 0.04)
+                                                            : "transparent")))
+                                            border.color: isSelectedDay
+                                                ? Theme.accent
+                                                : (inAggregateRange
+                                                    ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40)
+                                                    : (modelData.isToday
+                                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                                                        : "transparent"))
+                                            border.width: isSelectedDay ? 1.5 : 1
+                                            opacity: modelData.isFuture
+                                                ? 0.28
+                                                : (modelData.inMonth ? 1.0 : 0.45)
+
+                                            ColumnLayout {
+                                                anchors {
+                                                    fill: parent
+                                                    topMargin: 5
+                                                    bottomMargin: 5
+                                                    leftMargin: 3
+                                                    rightMargin: 3
                                                 }
-                                                onExited: {
-                                                    if (dashboardWindow.hoveredBarGroup === barSeg.modelData.name) {
-                                                        dashboardWindow.hoveredBarGroup = "";
-                                                        dashboardWindow.hoveredBarDetail = "";
+                                                spacing: 2
+
+                                                Text {
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    text: calCell.modelData.dayNum
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 12
+                                                    font.weight: (calCell.isSelectedDay || calCell.modelData.isToday) ? Font.Bold : Font.Medium
+                                                    color: calCell.isSelectedDay
+                                                        ? Theme.accent
+                                                        : (calCell.modelData.isToday ? Theme.accent : Theme.textPrimary)
+                                                }
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    text: calCell.modelData.label
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 9
+                                                    font.weight: calCell.isSelectedDay ? Font.Bold : Font.Normal
+                                                    color: calCell.isSelectedDay ? Theme.textPrimary : Theme.textSecondary
+                                                    visible: calCell.modelData.seconds > 0
+                                                }
+
+                                                Item {
+                                                    Layout.fillHeight: true
+                                                }
+
+                                                // Subtle activity intensity bar at bottom of day cell
+                                                Rectangle {
+                                                    Layout.fillWidth: true
+                                                    Layout.leftMargin: 4
+                                                    Layout.rightMargin: 4
+                                                    implicitHeight: 3
+                                                    radius: 1.5
+                                                    color: Qt.rgba(1, 1, 1, 0.07)
+                                                    visible: calCell.modelData.seconds > 0
+
+                                                    Rectangle {
+                                                        width: Math.max(4, parent.width * calCell.modelData.intensity)
+                                                        height: parent.height
+                                                        radius: parent.radius
+                                                        color: Theme.accent
+                                                        opacity: calCell.isSelectedDay ? 1.0 : 0.72
                                                     }
                                                 }
+                                            }
+
+                                            MouseArea {
+                                                id: cellMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                enabled: !calCell.modelData.isFuture
+                                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                onClicked: dashboardWindow.selectCalendarDay(calCell.modelData)
                                             }
                                         }
                                     }
                                 }
-                            }
 
-                            Text {
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                text: dashboardWindow.hoveredBarDetail.length > 0
-                                    ? dashboardWindow.hoveredBarDetail
-                                    : "Apps under 10m are grouped into Others · Expand any app to inspect or Promote items"
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 10
-                                color: dashboardWindow.hoveredBarDetail.length > 0 ? Theme.textPrimary : Theme.textMuted
-                            }
-                        }
-                    }
-
-                    // Dynamic Two-Level Tree List
-                    ListView {
-                        id: groupListView
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        spacing: 10
-                        model: ScreenTimeService.dashboardGroups
-
-                        delegate: Rectangle {
-                            id: groupBox
-                            required property var modelData
-                            required property int index
-
-                            property bool expanded: groupBox.index === 0
-
-                            width: groupListView.width
-                            implicitHeight: groupCol.implicitHeight + 18
-                            radius: 14
-                            color: Qt.rgba(1, 1, 1, 0.04)
-                            border.color: groupBox.expanded
-                                ? Qt.rgba(1, 1, 1, 0.16)
-                                : Qt.rgba(1, 1, 1, 0.08)
-                            border.width: 1
-
-                            ColumnLayout {
-                                id: groupCol
-                                anchors {
-                                    top: parent.top
-                                    left: parent.left
-                                    right: parent.right
-                                    margins: 10
-                                }
-                                spacing: 8
-
-                                // Top-Level Row Header
-                                Item {
+                                // Day Stepper Footer
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    implicitHeight: groupHeaderRow.implicitHeight + 4
+                                    spacing: 8
 
-                                    RowLayout {
-                                        id: groupHeaderRow
-                                        anchors {
-                                            fill: parent
-                                            leftMargin: 4
-                                            rightMargin: 4
+                                    Rectangle {
+                                        implicitWidth: 64
+                                        implicitHeight: 28
+                                        radius: 8
+                                        color: prevDayMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.05)
+                                        border.color: Qt.rgba(1, 1, 1, 0.10)
+                                        border.width: 1
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "‹ Prev"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 11
+                                            color: Theme.textSecondary
                                         }
-                                        spacing: 10
 
                                         MouseArea {
-                                            Layout.fillWidth: true
-                                            implicitHeight: leftGroupMeta.implicitHeight
+                                            id: prevDayMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: groupBox.expanded = !groupBox.expanded
+                                            onClicked: dashboardWindow.stepSelectedDay(-1)
+                                        }
+                                    }
 
-                                            RowLayout {
-                                                id: leftGroupMeta
-                                                anchors.fill: parent
-                                                spacing: 10
+                                    Text {
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        elide: Text.ElideRight
+                                        text: ScreenTimeService.rangePreset === "day"
+                                            ? ScreenTimeService.formatReadableDate(ScreenTimeService.selectedDate)
+                                            : "Click any day to inspect"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        color: Theme.textMuted
+                                    }
 
-                                                Rectangle {
-                                                    Layout.preferredWidth: 11
-                                                    Layout.preferredHeight: 11
-                                                    radius: 6
-                                                    color: groupBox.modelData.color || Theme.accent
-                                                }
+                                    Rectangle {
+                                        readonly property bool canStepNext: ScreenTimeService.rangePreset !== "day"
+                                            || (ScreenTimeService.selectedDate < dashboardWindow.todayIso)
 
-                                                Text {
-                                                    elide: Text.ElideRight
-                                                    text: groupBox.modelData.name || "Unknown"
-                                                    font.family: Theme.fontFamily
-                                                    font.pixelSize: 14
-                                                    font.bold: true
-                                                    color: groupBox.modelData.is_others ? Theme.textSecondary : Theme.textPrimary
-                                                }
+                                        implicitWidth: 64
+                                        implicitHeight: 28
+                                        radius: 8
+                                        opacity: canStepNext ? 1.0 : 0.35
+                                        color: (canStepNext && nextDayMouse.containsMouse) ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.05)
+                                        border.color: Qt.rgba(1, 1, 1, 0.10)
+                                        border.width: 1
 
-                                                Rectangle {
-                                                    visible: Boolean(groupBox.modelData.is_promoted)
-                                                    implicitWidth: promoBadgeLbl.implicitWidth + 10
-                                                    implicitHeight: promoBadgeLbl.implicitHeight + 4
-                                                    radius: 6
-                                                    color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
-                                                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
-                                                    border.width: 1
-
-                                                    Text {
-                                                        id: promoBadgeLbl
-                                                        anchors.centerIn: parent
-                                                        text: "Promoted"
-                                                        font.family: Theme.fontFamily
-                                                        font.pixelSize: 9
-                                                        font.bold: true
-                                                        color: Theme.accent
-                                                    }
-                                                }
-
-                                                Rectangle {
-                                                    visible: Boolean(groupBox.modelData.is_others)
-                                                    implicitWidth: othersBadgeLbl.implicitWidth + 10
-                                                    implicitHeight: othersBadgeLbl.implicitHeight + 4
-                                                    radius: 6
-                                                    color: Qt.rgba(1, 1, 1, 0.08)
-
-                                                    Text {
-                                                        id: othersBadgeLbl
-                                                        anchors.centerIn: parent
-                                                        text: "< 10m (" + (groupBox.modelData.children || []).length + ")"
-                                                        font.family: Theme.fontFamily
-                                                        font.pixelSize: 9
-                                                        color: Theme.textMuted
-                                                    }
-                                                }
-
-                                                Item { Layout.fillWidth: true }
-                                            }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "Next ›"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 11
+                                            color: Theme.textSecondary
                                         }
 
-                                        // Unpromote button on promoted top-level rows
+                                        MouseArea {
+                                            id: nextDayMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: parent.canStepNext
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: dashboardWindow.stepSelectedDay(1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Right Column: Selected Day / Aggregate Breakdown
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            spacing: 12
+
+                            // Range / Day Stacked Bar Overview
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: summaryInner.implicitHeight + 18
+                                radius: 14
+                                color: Qt.rgba(1, 1, 1, 0.04)
+                                border.color: Qt.rgba(1, 1, 1, 0.09)
+                                border.width: 1
+
+                                ColumnLayout {
+                                    id: summaryInner
+                                    anchors {
+                                        top: parent.top
+                                        left: parent.left
+                                        right: parent.right
+                                        margins: 10
+                                    }
+                                    spacing: 8
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
                                         Rectangle {
-                                            visible: Boolean(groupBox.modelData.is_promoted && groupBox.modelData.rule_id > 0)
-                                            implicitWidth: unpromoLbl.implicitWidth + 14
-                                            implicitHeight: 24
+                                            implicitWidth: viewBadgeLbl.implicitWidth + 12
+                                            implicitHeight: viewBadgeLbl.implicitHeight + 4
                                             radius: 6
-                                            color: unpromoMouse.containsMouse
-                                                ? Qt.rgba(0.97, 0.44, 0.44, 0.24)
-                                                : Qt.rgba(0.97, 0.44, 0.44, 0.12)
-                                            border.color: Qt.rgba(0.97, 0.44, 0.44, 0.40)
+                                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
                                             border.width: 1
 
                                             Text {
-                                                id: unpromoLbl
+                                                id: viewBadgeLbl
                                                 anchors.centerIn: parent
-                                                text: "Unpromote"
+                                                text: ScreenTimeService.rangePreset === "7d"
+                                                    ? "7-Day Aggregate"
+                                                    : (ScreenTimeService.rangePreset === "30d"
+                                                        ? "30-Day Aggregate"
+                                                        : (ScreenTimeService.selectedDate === dashboardWindow.todayIso ? "Today" : "Daily View"))
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: 10
                                                 font.bold: true
-                                                color: "#FCA5A5"
-                                            }
-
-                                            MouseArea {
-                                                id: unpromoMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: ScreenTimeService.deleteRule(groupBox.modelData.rule_id)
+                                                color: Theme.accent
                                             }
                                         }
 
                                         Text {
-                                            text: groupBox.modelData.percent + "%"
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                            text: ScreenTimeService.rangePreset === "day"
+                                                ? ScreenTimeService.formatReadableDate(ScreenTimeService.selectedDate)
+                                                : (ScreenTimeService.startDate + " to " + ScreenTimeService.endDate)
                                             font.family: Theme.fontFamily
-                                            font.pixelSize: Theme.fontSizeSmall
-                                            color: Theme.textMuted
+                                            font.pixelSize: 12
+                                            font.weight: Font.DemiBold
+                                            color: Theme.textPrimary
                                         }
 
                                         Text {
-                                            Layout.preferredWidth: 68
-                                            horizontalAlignment: Text.AlignRight
-                                            text: ScreenTimeService.formatDuration(groupBox.modelData.total_duration)
+                                            text: ScreenTimeService.formatDuration(ScreenTimeService.dashboardTotalSeconds)
                                             font.family: Theme.fontFamily
                                             font.pixelSize: 14
                                             font.bold: true
                                             color: Theme.textPrimary
                                         }
+                                    }
 
-                                        Text {
-                                            text: groupBox.expanded ? "󰅀" : "󰅂"
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 14
-                                            color: Theme.textMuted
+                                    Rectangle {
+                                        id: rangeBar
+                                        Layout.fillWidth: true
+                                        implicitHeight: 14
+                                        radius: 7
+                                        color: Qt.rgba(1, 1, 1, 0.06)
+                                        clip: true
 
-                                            MouseArea {
-                                                anchors.fill: parent
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: groupBox.expanded = !groupBox.expanded
+                                        Row {
+                                            anchors.fill: parent
+                                            spacing: 2
+
+                                            Repeater {
+                                                model: ScreenTimeService.dashboardGroups
+
+                                                delegate: Rectangle {
+                                                    id: barSeg
+                                                    required property var modelData
+                                                    readonly property int count: ScreenTimeService.dashboardGroups.length
+                                                    readonly property real usableW: Math.max(0, rangeBar.width - Math.max(0, count - 1) * 2)
+                                                    readonly property real share: ScreenTimeService.dashboardTotalSeconds > 0
+                                                        ? (modelData.total_duration / ScreenTimeService.dashboardTotalSeconds)
+                                                        : 0
+
+                                                    width: Math.max(4, share * usableW)
+                                                    height: rangeBar.height
+                                                    radius: 4
+                                                    color: modelData.color || Theme.accent
+                                                    opacity: (dashboardWindow.hoveredBarGroup === "" || dashboardWindow.hoveredBarGroup === modelData.name) ? 1.0 : 0.45
+                                                    Behavior on opacity { NumberAnimation { duration: 120 } }
+
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        onEntered: {
+                                                            dashboardWindow.hoveredBarGroup = barSeg.modelData.name;
+                                                            dashboardWindow.hoveredBarDetail = barSeg.modelData.name + " — " +
+                                                                ScreenTimeService.formatDuration(barSeg.modelData.total_duration) +
+                                                                " (" + barSeg.modelData.percent + "%)";
+                                                        }
+                                                        onExited: {
+                                                            if (dashboardWindow.hoveredBarGroup === barSeg.modelData.name) {
+                                                                dashboardWindow.hoveredBarGroup = "";
+                                                                dashboardWindow.hoveredBarDetail = "";
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
+                                        text: dashboardWindow.hoveredBarDetail.length > 0
+                                            ? dashboardWindow.hoveredBarDetail
+                                            : "Apps under 10m are grouped into Others · Expand any app to inspect or Promote items"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 10
+                                        color: dashboardWindow.hoveredBarDetail.length > 0 ? Theme.textPrimary : Theme.textMuted
+                                    }
                                 }
+                            }
 
-                                // Level-2 Expandable Children
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.leftMargin: 20
-                                    Layout.rightMargin: 4
-                                    spacing: 4
-                                    visible: groupBox.expanded && (groupBox.modelData.children || []).length > 0
+                            // Dynamic Two-Level Tree List
+                            ListView {
+                                id: groupListView
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+                                spacing: 10
+                                model: ScreenTimeService.dashboardGroups
 
-                                    Repeater {
-                                        model: groupBox.modelData.children || []
+                                delegate: Rectangle {
+                                    id: groupBox
+                                    required property var modelData
+                                    required property int index
 
-                                        delegate: Rectangle {
-                                            id: childRow
-                                            required property var modelData
+                                    property bool expanded: groupBox.index === 0
 
+                                    width: groupListView.width
+                                    implicitHeight: groupCol.implicitHeight + 18
+                                    radius: 14
+                                    color: Qt.rgba(1, 1, 1, 0.04)
+                                    border.color: groupBox.expanded
+                                        ? Qt.rgba(1, 1, 1, 0.16)
+                                        : Qt.rgba(1, 1, 1, 0.08)
+                                    border.width: 1
+
+                                    ColumnLayout {
+                                        id: groupCol
+                                        anchors {
+                                            top: parent.top
+                                            left: parent.left
+                                            right: parent.right
+                                            margins: 10
+                                        }
+                                        spacing: 8
+
+                                        // Top-Level Row Header
+                                        Item {
                                             Layout.fillWidth: true
-                                            implicitHeight: 28
-                                            radius: 7
-                                            color: childMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.025)
-
-                                            MouseArea {
-                                                id: childMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                            }
+                                            implicitHeight: groupHeaderRow.implicitHeight + 4
 
                                             RowLayout {
+                                                id: groupHeaderRow
                                                 anchors {
                                                     fill: parent
-                                                    leftMargin: 10
-                                                    rightMargin: 8
+                                                    leftMargin: 4
+                                                    rightMargin: 4
                                                 }
-                                                spacing: 8
+                                                spacing: 10
 
-                                                Text {
-                                                    text: "•"
-                                                    font.family: Theme.fontFamily
-                                                    font.pixelSize: 12
-                                                    color: groupBox.modelData.color || Theme.accent
-                                                }
-
-                                                Text {
+                                                MouseArea {
                                                     Layout.fillWidth: true
-                                                    elide: Text.ElideRight
-                                                    text: childRow.modelData.name
-                                                    font.family: Theme.fontFamily
-                                                    font.pixelSize: Theme.fontSizeSmall
-                                                    color: Theme.textSecondary
+                                                    implicitHeight: leftGroupMeta.implicitHeight
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: groupBox.expanded = !groupBox.expanded
+
+                                                    RowLayout {
+                                                        id: leftGroupMeta
+                                                        anchors.fill: parent
+                                                        spacing: 10
+
+                                                        Rectangle {
+                                                            Layout.preferredWidth: 11
+                                                            Layout.preferredHeight: 11
+                                                            radius: 6
+                                                            color: groupBox.modelData.color || Theme.accent
+                                                        }
+
+                                                        Text {
+                                                            elide: Text.ElideRight
+                                                            text: groupBox.modelData.name || "Unknown"
+                                                            font.family: Theme.fontFamily
+                                                            font.pixelSize: 14
+                                                            font.bold: true
+                                                            color: groupBox.modelData.is_others ? Theme.textSecondary : Theme.textPrimary
+                                                        }
+
+                                                        Rectangle {
+                                                            visible: Boolean(groupBox.modelData.is_promoted)
+                                                            implicitWidth: promoBadgeLbl.implicitWidth + 10
+                                                            implicitHeight: promoBadgeLbl.implicitHeight + 4
+                                                            radius: 6
+                                                            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16)
+                                                            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+                                                            border.width: 1
+
+                                                            Text {
+                                                                id: promoBadgeLbl
+                                                                anchors.centerIn: parent
+                                                                text: "Promoted"
+                                                                font.family: Theme.fontFamily
+                                                                font.pixelSize: 9
+                                                                font.bold: true
+                                                                color: Theme.accent
+                                                            }
+                                                        }
+
+                                                        Rectangle {
+                                                            visible: Boolean(groupBox.modelData.is_others)
+                                                            implicitWidth: othersBadgeLbl.implicitWidth + 10
+                                                            implicitHeight: othersBadgeLbl.implicitHeight + 4
+                                                            radius: 6
+                                                            color: Qt.rgba(1, 1, 1, 0.08)
+
+                                                            Text {
+                                                                id: othersBadgeLbl
+                                                                anchors.centerIn: parent
+                                                                text: "< 10m (" + (groupBox.modelData.children || []).length + ")"
+                                                                font.family: Theme.fontFamily
+                                                                font.pixelSize: 9
+                                                                color: Theme.textMuted
+                                                            }
+                                                        }
+
+                                                        Item { Layout.fillWidth: true }
+                                                    }
                                                 }
 
-                                                // Flow A: One-Click "Promote" button
+                                                // Unpromote button on promoted top-level rows
                                                 Rectangle {
-                                                    visible: Boolean(childRow.modelData.can_promote)
-                                                    implicitWidth: promoBtnLbl.implicitWidth + 12
-                                                    implicitHeight: 20
-                                                    radius: 5
-                                                    color: promoBtnMouse.containsMouse
-                                                        ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.28)
-                                                        : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
-                                                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40)
+                                                    visible: Boolean(groupBox.modelData.is_promoted && groupBox.modelData.rule_id > 0)
+                                                    implicitWidth: unpromoLbl.implicitWidth + 14
+                                                    implicitHeight: 24
+                                                    radius: 6
+                                                    color: unpromoMouse.containsMouse
+                                                        ? Qt.rgba(0.97, 0.44, 0.44, 0.24)
+                                                        : Qt.rgba(0.97, 0.44, 0.44, 0.12)
+                                                    border.color: Qt.rgba(0.97, 0.44, 0.44, 0.40)
                                                     border.width: 1
 
                                                     Text {
-                                                        id: promoBtnLbl
+                                                        id: unpromoLbl
                                                         anchors.centerIn: parent
-                                                        text: "Promote"
+                                                        text: "Unpromote"
                                                         font.family: Theme.fontFamily
                                                         font.pixelSize: 10
                                                         font.bold: true
-                                                        color: Theme.accent
+                                                        color: "#FCA5A5"
                                                     }
 
                                                     MouseArea {
-                                                        id: promoBtnMouse
+                                                        id: unpromoMouse
                                                         anchors.fill: parent
                                                         hoverEnabled: true
                                                         cursorShape: Qt.PointingHandCursor
-                                                        onClicked: ScreenTimeService.addRule(
-                                                            childRow.modelData.match_class,
-                                                            "title",
-                                                            childRow.modelData.pattern,
-                                                            childRow.modelData.name
-                                                        )
+                                                        onClicked: ScreenTimeService.deleteRule(groupBox.modelData.rule_id)
                                                     }
                                                 }
 
                                                 Text {
-                                                    text: childRow.modelData.percent + "%"
+                                                    text: groupBox.modelData.percent + "%"
                                                     font.family: Theme.fontFamily
-                                                    font.pixelSize: 10
+                                                    font.pixelSize: Theme.fontSizeSmall
                                                     color: Theme.textMuted
                                                 }
 
                                                 Text {
-                                                    Layout.preferredWidth: 58
+                                                    Layout.preferredWidth: 68
                                                     horizontalAlignment: Text.AlignRight
-                                                    text: ScreenTimeService.formatDuration(childRow.modelData.duration)
+                                                    text: ScreenTimeService.formatDuration(groupBox.modelData.total_duration)
                                                     font.family: Theme.fontFamily
-                                                    font.pixelSize: Theme.fontSizeSmall
+                                                    font.pixelSize: 14
+                                                    font.bold: true
                                                     color: Theme.textPrimary
+                                                }
+
+                                                Text {
+                                                    text: groupBox.expanded ? "󰅀" : "󰅂"
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 14
+                                                    color: Theme.textMuted
+
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: groupBox.expanded = !groupBox.expanded
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Level-2 Expandable Children
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.leftMargin: 20
+                                            Layout.rightMargin: 4
+                                            spacing: 4
+                                            visible: groupBox.expanded && (groupBox.modelData.children || []).length > 0
+
+                                            Repeater {
+                                                model: groupBox.modelData.children || []
+
+                                                delegate: Rectangle {
+                                                    id: childRow
+                                                    required property var modelData
+
+                                                    Layout.fillWidth: true
+                                                    implicitHeight: 28
+                                                    radius: 7
+                                                    color: childMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.025)
+
+                                                    MouseArea {
+                                                        id: childMouse
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                    }
+
+                                                    RowLayout {
+                                                        anchors {
+                                                            fill: parent
+                                                            leftMargin: 10
+                                                            rightMargin: 8
+                                                        }
+                                                        spacing: 8
+
+                                                        Text {
+                                                            text: "•"
+                                                            font.family: Theme.fontFamily
+                                                            font.pixelSize: 12
+                                                            color: groupBox.modelData.color || Theme.accent
+                                                        }
+
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            elide: Text.ElideRight
+                                                            text: childRow.modelData.name
+                                                            font.family: Theme.fontFamily
+                                                            font.pixelSize: Theme.fontSizeSmall
+                                                            color: Theme.textSecondary
+                                                        }
+
+                                                        // Flow A: One-Click "Promote" button
+                                                        Rectangle {
+                                                            visible: Boolean(childRow.modelData.can_promote)
+                                                            implicitWidth: promoBtnLbl.implicitWidth + 12
+                                                            implicitHeight: 20
+                                                            radius: 5
+                                                            color: promoBtnMouse.containsMouse
+                                                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.28)
+                                                                : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                                                            border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.40)
+                                                            border.width: 1
+
+                                                            Text {
+                                                                id: promoBtnLbl
+                                                                anchors.centerIn: parent
+                                                                text: "Promote"
+                                                                font.family: Theme.fontFamily
+                                                                font.pixelSize: 10
+                                                                font.bold: true
+                                                                color: Theme.accent
+                                                            }
+
+                                                            MouseArea {
+                                                                id: promoBtnMouse
+                                                                anchors.fill: parent
+                                                                hoverEnabled: true
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                onClicked: ScreenTimeService.addRule(
+                                                                    childRow.modelData.match_class,
+                                                                    "title",
+                                                                    childRow.modelData.pattern,
+                                                                    childRow.modelData.name
+                                                                )
+                                                            }
+                                                        }
+
+                                                        Text {
+                                                            text: childRow.modelData.percent + "%"
+                                                            font.family: Theme.fontFamily
+                                                            font.pixelSize: 10
+                                                            color: Theme.textMuted
+                                                        }
+
+                                                        Text {
+                                                            Layout.preferredWidth: 58
+                                                            horizontalAlignment: Text.AlignRight
+                                                            text: ScreenTimeService.formatDuration(childRow.modelData.duration)
+                                                            font.family: Theme.fontFamily
+                                                            font.pixelSize: Theme.fontSizeSmall
+                                                            color: Theme.textPrimary
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
-                        }
 
-                        Text {
-                            anchors.centerIn: parent
-                            visible: !ScreenTimeService.dashboardLoading && ScreenTimeService.dashboardGroups.length === 0
-                            text: "No screen time recorded for this date range yet.\nStart screentime_daemon.py via Hyprland exec-once."
-                            horizontalAlignment: Text.AlignHCenter
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSizeNormal
-                            color: Theme.textMuted
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: !ScreenTimeService.dashboardLoading && ScreenTimeService.dashboardGroups.length === 0
+                                    text: ScreenTimeService.rangePreset === "day"
+                                        ? ("No screen time recorded for " + ScreenTimeService.selectedDate + ".")
+                                        : "No screen time recorded for this date range yet.\nStart screentime_daemon.py via Hyprland exec-once."
+                                    horizontalAlignment: Text.AlignHCenter
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSizeNormal
+                                    color: Theme.textMuted
+                                }
+                            }
                         }
                     }
                 }

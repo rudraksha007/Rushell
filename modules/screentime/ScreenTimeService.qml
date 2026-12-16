@@ -14,24 +14,66 @@ QtObject {
     property bool isLocked: false
 
     // Dashboard date-range state & dynamic two-level tree
-    property string rangePreset: "today" // "today" | "yesterday" | "7d" | "30d" | "all"
+    property string rangePreset: "day" // "day" | "7d" | "30d"
+    property string _lastToday: dateIso(0)
+    property string selectedDate: dateIso(0)
     property string startDate: dateIso(0)
     property string endDate: dateIso(0)
     property int dashboardTotalSeconds: 0
     property var dashboardGroups: []
     property var dashboardRules: []
     property bool dashboardLoading: false
+    property var calendarDays: ({})
+    property string calendarStartDate: ""
+    property string calendarEndDate: ""
+    property bool calendarLoading: false
     property string statusMessage: ""
     property bool statusIsError: false
     property string pendingRuleActionMsg: ""
 
-    function dateIso(daysOffset) {
-        let d = new Date();
-        d.setDate(d.getDate() + (daysOffset || 0));
+    function toIsoDate(d) {
         let y = d.getFullYear();
         let m = String(d.getMonth() + 1).padStart(2, "0");
         let day = String(d.getDate()).padStart(2, "0");
         return y + "-" + m + "-" + day;
+    }
+
+    function dateIso(daysOffset) {
+        let d = new Date();
+        d.setDate(d.getDate() + (daysOffset || 0));
+        return toIsoDate(d);
+    }
+
+    function parseIsoDate(iso) {
+        let parts = String(iso || "").split("-");
+        if (parts.length !== 3) return null;
+        let y = parseInt(parts[0], 10);
+        let m = parseInt(parts[1], 10);
+        let day = parseInt(parts[2], 10);
+        if (isNaN(y) || isNaN(m) || isNaN(day)) return null;
+        return new Date(y, m - 1, day);
+    }
+
+    function shiftIsoDate(iso, deltaDays) {
+        let d = parseIsoDate(iso) || new Date();
+        d.setDate(d.getDate() + (deltaDays || 0));
+        return toIsoDate(d);
+    }
+
+    function formatReadableDate(iso) {
+        let d = parseIsoDate(iso);
+        if (!d) return iso || "";
+        return Qt.formatDate(d, "ddd, MMM d, yyyy");
+    }
+
+    function formatCalendarCompact(secs) {
+        let s = Math.max(0, Math.floor(secs || 0));
+        if (s <= 0) return "";
+        let h = Math.floor(s / 3600);
+        let m = Math.floor((s % 3600) / 60);
+        if (h > 0) return h + "h" + (m > 0 ? (m + "m") : "");
+        if (m > 0) return m + "m";
+        return "<1m";
     }
 
     function formatCompact(secs) {
@@ -80,34 +122,61 @@ QtObject {
         }
     }
 
+    function selectDate(iso) {
+        let target = (iso || "").trim() || dateIso(0);
+        selectedDate = target;
+        rangePreset = "day";
+        startDate = target;
+        endDate = target;
+        loadDashboard();
+    }
+
     function setRangePreset(preset) {
-        rangePreset = preset;
-        if (preset === "today") {
-            startDate = dateIso(0);
-            endDate = dateIso(0);
-        } else if (preset === "yesterday") {
-            startDate = dateIso(-1);
-            endDate = dateIso(-1);
-        } else if (preset === "7d") {
+        if (preset === "7d") {
+            rangePreset = "7d";
             startDate = dateIso(-6);
             endDate = dateIso(0);
         } else if (preset === "30d") {
+            rangePreset = "30d";
             startDate = dateIso(-29);
             endDate = dateIso(0);
         } else {
-            startDate = "all";
-            endDate = "all";
+            if (preset === "today") {
+                selectedDate = dateIso(0);
+            }
+            if (!selectedDate) {
+                selectedDate = dateIso(0);
+            }
+            rangePreset = "day";
+            startDate = selectedDate;
+            endDate = selectedDate;
         }
         loadDashboard();
     }
 
     function loadDashboard() {
+        let currentToday = dateIso(0);
+        if (selectedDate === _lastToday && currentToday !== _lastToday) {
+            selectedDate = currentToday;
+        }
+        _lastToday = currentToday;
+
         if (dashboardProc.running) {
             dashboardProc.running = false;
         }
-        if (rangePreset === "today") {
-            startDate = dateIso(0);
+        if (rangePreset === "7d") {
+            startDate = dateIso(-6);
             endDate = dateIso(0);
+        } else if (rangePreset === "30d") {
+            startDate = dateIso(-29);
+            endDate = dateIso(0);
+        } else {
+            rangePreset = "day";
+            if (!selectedDate) {
+                selectedDate = dateIso(0);
+            }
+            startDate = selectedDate;
+            endDate = selectedDate;
         }
         dashboardLoading = true;
         dashboardProc.command = [
@@ -117,6 +186,25 @@ QtObject {
             "--end-date", service.endDate
         ];
         dashboardProc.running = true;
+    }
+
+    function loadCalendar(startIso, endIso) {
+        let s = (startIso || "").trim();
+        let e = (endIso || "").trim();
+        if (!s || !e) return;
+        calendarStartDate = s;
+        calendarEndDate = e;
+        if (calendarProc.running) {
+            calendarProc.running = false;
+        }
+        calendarLoading = true;
+        calendarProc.command = [
+            "python3", service.daemonScript,
+            "--calendar",
+            "--start-date", s,
+            "--end-date", e
+        ];
+        calendarProc.running = true;
     }
 
     function addRule(matchClass, matchField, pattern, customLabel) {
@@ -240,6 +328,29 @@ QtObject {
         }
     }
 
+    property Process calendarProc: Process {
+        stdout: StdioCollector {
+            onStreamFinished: {
+                service.calendarLoading = false;
+                let raw = (text || "").trim();
+                if (!raw) return;
+                try {
+                    let data = JSON.parse(raw);
+                    if (data && !data.error) {
+                        service.calendarDays = data.days || ({});
+                    }
+                } catch (e) {
+                    console.warn("Failed to parse calendar screen time:", e);
+                }
+            }
+        }
+        onExited: (exitCode, _exitStatus) => {
+            if (exitCode !== 0) {
+                service.calendarLoading = false;
+            }
+        }
+    }
+
     property Process ruleProc: Process {
         stdout: StdioCollector {
             onStreamFinished: {
@@ -273,6 +384,9 @@ QtObject {
                         : "No logs older than 30 days found";
                     service.refreshToday();
                     service.loadDashboard();
+                    if (service.calendarStartDate && service.calendarEndDate) {
+                        service.loadCalendar(service.calendarStartDate, service.calendarEndDate);
+                    }
                 } catch (e) {
                     console.warn("Failed to parse clear-old result:", e);
                 }

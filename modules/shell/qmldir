@@ -1,5 +1,10 @@
 module modules.shell
+AlertToastList 1.0 AlertToastList.qml
 BluetoothPanel 1.0 BluetoothPanel.qml
+FullscreenOsdOverlay 1.0 FullscreenOsdOverlay.qml
+NotificationToastList 1.0 NotificationToastList.qml
+OsdBarContent 1.0 OsdBarContent.qml
+PrivacyAlertContent 1.0 PrivacyAlertContent.qml
 ShellAlertMonitor 1.0 ShellAlertMonitor.qml
 ShellFrame 1.0 ShellFrame.qml
 SystemMonitorPanel 1.0 SystemMonitorPanel.qml
