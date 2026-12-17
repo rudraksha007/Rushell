@@ -381,6 +381,12 @@ Floating dialog (`WlrLayer.Overlay`) with negative exclusive zone:
 - **Live Hot-Reloading**: Built with Quickshell `FileView { watchChanges: true }`. Changes saved to theme JSON files are reflected immediately on screen without restarting the shell.
 - **Instant Mode Switching**: Switch themes on the fly via IPC (`quickshell ipc call theme toggle`).
 
+### 15. Native Settings & Runtime Component Discovery (`Settings` & `ComponentRegistry`)
+
+- **Inbuilt Core Settings (`modules/settings/`)**: Native Qt/QML `FloatingWindow` (`General`, `Appearance`, `Wallpaper`, `About`) launched via `qs ipc call rushell openSettings` or the desktop entry `/usr/share/applications/rushell-settings.desktop`.
+- **Optional Component Discovery (`ComponentRegistry.qml`)**: Scans `/usr/share/rushell/` (installed mode) or `modules/` (development mode) at startup for `manifest.json` descriptors, loading installed optional components (`miner`, `watcher`, `tasks`) dynamically without static QML imports.
+- **Component Settings Integration**: Discovered components with `"settings_page"` contribute their own pages under **Optional Components** in the Settings sidebar.
+
 ---
 
 ## Architecture & Project Structure
@@ -410,9 +416,17 @@ Rushell/
 │   └── light.json                 # Material Light palette
 │
 └── modules/                       # Modular QML components & services
-    ├── qmldir                     # Root modules namespace & singleton exports
+    ├── qmldir                     # Root modules namespace & singleton exports (qs.modules)
+    ├── ComponentRegistry.qml      # Runtime manifest.json discovery & loader registry
     ├── Theme.qml                  # Reactive theme manager singleton (JSON parser & hot-reloader)
     ├── Weather.qml                # wttr.in weather client singleton with cache & retry logic
+    │
+    ├── settings/                  # Inbuilt core Settings window & pages
+    │   ├── qmldir                 # Settings module exports
+    │   ├── Settings.qml           # Settings state & ~/.config/rushell/general/settings.json
+    │   ├── SettingsWindow.qml     # FloatingWindow host with Core & Optional Components sidebar
+    │   ├── components/            # Reusable SettingsCard, SettingsRow, SettingsButton, SettingsToggle
+    │   └── pages/                 # General, Appearance, Wallpaper, and About pages
     │
     ├── bar/                       # Top bar components
     │   ├── qmldir                 # Bar module exports
@@ -448,26 +462,35 @@ Rushell/
     │       ├── qmldir             # Launcher module exports
     │       └── AppLauncher.qml    # Liquid glass floating application launcher (Grid/List & MRU recents)
     │
-    ├── screentime/                # Screen Time telemetry & analytics
+    ├── screentime/                # [Git Submodule: Rushell-watcher] Screen Time telemetry & analytics
+    │   ├── manifest.json          # Component discovery manifest (id: "watcher")
+    │   ├── PKGBUILD               # Independent package (installs to /usr/share/rushell/watcher/)
     │   ├── qmldir                 # Screen time module exports
     │   ├── screentime_daemon.py   # Hyprland activewindowv2/windowtitlev2 listener, 2-table SQLite & IPC server
     │   ├── ScreenTimeService.qml  # Singleton coordinating live HUD polling, calendar/aggregates & rule IPC
     │   ├── ScreenTimePanel.qml    # Top-right HUD with today's live bar & application breakdown
-    │   └── ScreenTimeDashboard.qml# Full-screen calendar & two-level tree dashboard, Promote/Unpromote & Rules
+    │   ├── ScreenTimeDashboard.qml# Full-screen calendar & two-level tree dashboard, Promote/Unpromote
+    │   └── WatcherSettingsPage.qml# Settings page for custom window split rules
     │
-    ├── tasks/                     # Google Tasks & Calendar integration
+    ├── tasks/                     # [Git Submodule: Rushell-tasks] Google Tasks & Calendar integration
+    │   ├── manifest.json          # Component discovery manifest (id: "tasks")
+    │   ├── PKGBUILD               # Independent package (installs to /usr/share/rushell/tasks/)
     │   ├── qmldir                 # Tasks module exports
     │   ├── google_tasks.py        # OAuth2 PKCE backend & reminder notifications
     │   ├── TasksService.qml       # Singleton coordinating sync, tasks & calendar events
     │   ├── CalendarPanel.qml      # Top-bar calendar & agenda popup
     │   ├── GoogleTasksWidget.qml  # Desktop bottom-layer tasks widget
-    │   └── GoogleTasksApp.qml     # Full-screen Google Tasks overlay
+    │   ├── GoogleTasksApp.qml     # Full-screen Google Tasks overlay
+    │   └── TasksSettingsPage.qml  # Settings page for Google OAuth & sync controls
     │
-    ├── miner/                     # Bitcoin lottery slot machine widget
+    ├── miner/                     # [Git Submodule: Rushell-miner] Bitcoin lottery slot machine widget
+    │   ├── manifest.json          # Component discovery manifest (id: "miner")
+    │   ├── PKGBUILD               # Independent package (installs to /usr/share/rushell/miner/)
     │   ├── qmldir                 # Miner module exports
     │   ├── mining_daemon.py       # Stratum V1 solo lottery miner daemon
     │   ├── MinerService.qml       # Singleton bridging miner daemon & UI
-    │   └── LotteryMinerWidget.qml # Desktop bottom-layer slot machine widget
+    │   ├── LotteryMinerWidget.qml # Desktop bottom-layer slot machine widget
+    │   └── MinerSettingsPage.qml  # Settings page for pool, BTC payout, and hash rates
     │
     ├── notifications/             # Notification subsystem & Action Center
     │   ├── qmldir                 # Notifications module exports
@@ -538,9 +561,15 @@ sudo pacman -S --needed \
 
 ## Installation & Setup
 
-### Arch Linux Package (`PKGBUILD`)
+### Arch Linux Packages (`PKGBUILD`)
 
-Rushell includes an Arch Linux `PKGBUILD` that installs system files to `/usr/share/rushell/` and `/usr/bin/rushell` while keeping user state in `~/.config/rushell/` and `~/.local/share/rushell/`:
+Rushell installs into a unified component root under `/usr/share/rushell/`:
+- `rushell` → `/usr/share/rushell/main/` (plus `/usr/bin/rushell`, `/usr/bin/rushell-hypr-setup`, `/usr/share/applications/rushell-settings.desktop`)
+- `rushell-miner` → `/usr/share/rushell/miner/`
+- `rushell-watcher` → `/usr/share/rushell/watcher/`
+- `rushell-tasks` → `/usr/share/rushell/tasks/`
+
+User configuration and persistent state remain isolated in `~/.config/rushell/{general,miner,watcher,tasks}/` and `~/.local/share/rushell/`.
 
 ```bash
 makepkg -si
@@ -553,10 +582,10 @@ See [docs/PACKAGING.md](docs/PACKAGING.md) for full details on dependencies, fil
 
 #### 1. Clone the Repository
 
-Clone Rushell into your preferred directory (for example, inside `~/VSCode/Rushell` or `~/.config/quickshell/rushell`):
+Clone Rushell with its optional module submodules into your preferred directory:
 
 ```bash
-git clone https://github.com/your-username/Rushell.git ~/VSCode/Rushell
+git clone --recurse-submodules https://github.com/rudraksha007/Rushell.git ~/VSCode/Rushell
 cd ~/VSCode/Rushell
 ```
 
@@ -619,8 +648,10 @@ require("hyprland.keybinds")
 
 Rushell exposes a rich IPC interface via `rushell ipc call <target> <method> [args...]` (or `quickshell ipc call <target> <method> [args...]`). You can invoke these commands from the terminal, shell scripts, or Hyprland keybindings:
 
-| Target       | Method          | Arguments             | Description                                                  |
-| :----------- | :-------------- | :-------------------- | :----------------------------------------------------------- |
+| Target       | Method             | Arguments             | Description                                                  |
+| :----------- | :----------------- | :-------------------- | :----------------------------------------------------------- |
+| `rushell`    | `openSettings`     | —                     | Opens or activates the inbuilt Rushell Settings window.      |
+| `rushell`    | `openSettingsPage` | `"<pageId>"`          | Opens Settings directly to a specific page (e.g. `miner`).   |
 | `launcher`   | `toggle`        | —                     | Toggles the liquid glass app launcher open/close.            |
 | `launcher`   | `open`          | —                     | Opens the launcher and focuses search input.                 |
 | `launcher`   | `close`         | —                     | Closes the app launcher.                                     |

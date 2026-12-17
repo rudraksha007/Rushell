@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+# Rushell Files (Maia) build and installation management script.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+RUSHELL_ROOT="$(cd -- "${SCRIPT_DIR}/.." >/dev/null 2>&1 && pwd)"
+
+SUBMODULE_DIR="${RUSHELL_ROOT}/modules/files"
+MANIFEST_PATH="${SUBMODULE_DIR}/Cargo.toml"
+BUILD_DIR="${RUSHELL_ROOT}/build"
+RELEASE_BIN="${BUILD_DIR}/release/maia"
+
+XDG_BIN_DIR="${XDG_BIN_HOME:-${HOME}/.local/bin}"
+XDG_DATA_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}"
+INSTALLED_BIN="${XDG_BIN_DIR}/maia"
+DESKTOP_ID="io.github.yappologistic.Maia.desktop"
+DESKTOP_FILE="${XDG_DATA_DIR}/applications/${DESKTOP_ID}"
+HICOLOR_DIR="${XDG_DATA_DIR}/icons/hicolor"
+ICON_FILE="${HICOLOR_DIR}/256x256/apps/io.github.yappologistic.Maia.png"
+OLD_ICON_FILE="${HICOLOR_DIR}/scalable/apps/io.github.yappologistic.Maia.svg"
+
+MIN_RUST_MAJOR=1
+MIN_RUST_MINOR=88
+
+log_info() {
+    printf '[files] %s\n' "$*"
+}
+
+log_warn() {
+    printf '[files] Warning: %s\n' "$*" >&2
+}
+
+log_error() {
+    printf '[files] Error: %s\n' "$*" >&2
+}
+
+print_help() {
+    cat <<EOF
+Usage: $(basename -- "$0") <COMMAND>
+
+Manage the Rushell Files (Maia) submodule build and per-user desktop installation.
+
+Commands:
+  build       Build the release binary from the current modules/files checkout
+              into ${BUILD_DIR}/release/maia without installing.
+  install     Build the current modules/files checkout and install it to
+              ${XDG_BIN_DIR} with desktop launcher and icon registration.
+  update      Rebuild the current locally checked-out modules/files revision
+              and atomically replace the installed binary (preserves user config/data).
+              Does NOT fetch or merge upstream Git changes.
+  uninstall   Remove the installed executable, desktop entry, and icon while
+              preserving user configuration, data, the submodule, and build/.
+  help        Show this help message.
+
+Environment:
+  CARGO_TARGET_DIR   Automatically set to ${BUILD_DIR} during builds.
+EOF
+}
+
+validate_submodule() {
+    if [[ ! -d "${SUBMODULE_DIR}" ]] || [[ ! -f "${MANIFEST_PATH}" ]]; then
+        log_error "Maia submodule not found or not initialized at ${SUBMODULE_DIR}."
+        log_error "Initialize it from ${RUSHELL_ROOT} with:"
+        log_error "  git submodule update --init --recursive"
+        exit 1
+    fi
+}
+
+check_rust_toolchain() {
+    if ! command -v cargo >/dev/null 2>&1; then
+        log_error "cargo not found in PATH."
+        log_error "Install Rust ${MIN_RUST_MAJOR}.${MIN_RUST_MINOR}+ (e.g. via your distro package manager or rustup: https://rustup.rs)."
+        exit 1
+    fi
+
+    if ! command -v rustc >/dev/null 2>&1; then
+        log_error "rustc not found in PATH."
+        log_error "Install Rust ${MIN_RUST_MAJOR}.${MIN_RUST_MINOR}+ before building Maia."
+        exit 1
+    fi
+
+    local rustc_version
+    rustc_version="$(rustc --version 2>/dev/null | awk '{print $2}')"
+    if [[ -n "${rustc_version}" ]]; then
+        local major minor
+        major="${rustc_version%%.*}"
+        minor="${rustc_version#*.}"
+        minor="${minor%%.*}"
+        if [[ "${major}" =~ ^[0-9]+$ ]] && [[ "${minor}" =~ ^[0-9]+$ ]]; then
+            if (( major < MIN_RUST_MAJOR || (major == MIN_RUST_MAJOR && minor < MIN_RUST_MINOR) )); then
+                log_error "Rust ${MIN_RUST_MAJOR}.${MIN_RUST_MINOR}+ is required, found ${rustc_version}."
+                exit 1
+            fi
+        fi
+    fi
+}
+
+check_build_deps() {
+    if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1; then
+        log_error "No C compiler/linker (cc, gcc, or clang) found in PATH."
+        log_error "Install a C toolchain (e.g. base-devel on Arch, build-essential on Debian/Ubuntu)."
+        exit 1
+    fi
+}
+
+check_runtime_tools() {
+    if ! command -v update-desktop-database >/dev/null 2>&1; then
+        log_warn "update-desktop-database not found; desktop entry cache will not be refreshed automatically."
+    fi
+}
+
+run_build() {
+    validate_submodule
+    check_rust_toolchain
+    check_build_deps
+
+    mkdir -p "${BUILD_DIR}"
+    export CARGO_TARGET_DIR="${BUILD_DIR}"
+
+    trap 'log_error "Build interrupted."; exit 130' INT TERM
+
+    log_info "Building Maia release binary into ${BUILD_DIR}..."
+    cargo build --release --manifest-path "${MANIFEST_PATH}"
+
+    trap - INT TERM
+
+    if [[ ! -x "${RELEASE_BIN}" ]]; then
+        log_error "Expected release binary was not produced at ${RELEASE_BIN}."
+        exit 1
+    fi
+
+    log_info "Build complete: ${RELEASE_BIN}"
+}
+
+refresh_desktop_caches() {
+    if command -v update-desktop-database >/dev/null 2>&1 && [[ -d "${XDG_DATA_DIR}/applications" ]]; then
+        update-desktop-database "${XDG_DATA_DIR}/applications" >/dev/null 2>&1 || true
+    fi
+    if command -v gtk-update-icon-cache >/dev/null 2>&1 && [[ -f "${HICOLOR_DIR}/index.theme" ]]; then
+        gtk-update-icon-cache -f -t "${HICOLOR_DIR}" >/dev/null 2>&1 || true
+    fi
+}
+
+install_from_release_bin() {
+    check_runtime_tools
+
+    if [[ ! -x "${RELEASE_BIN}" ]]; then
+        log_error "Release binary not found at ${RELEASE_BIN}."
+        exit 1
+    fi
+
+    log_info "Installing Maia to ${INSTALLED_BIN}..."
+    "${RELEASE_BIN}" --install
+    refresh_desktop_caches
+
+    if [[ ! -x "${INSTALLED_BIN}" ]]; then
+        log_error "Installation failed: ${INSTALLED_BIN} was not created."
+        exit 1
+    fi
+    if [[ ! -f "${DESKTOP_FILE}" ]]; then
+        log_error "Installation failed: ${DESKTOP_FILE} was not created."
+        exit 1
+    fi
+    if [[ ! -f "${ICON_FILE}" ]]; then
+        log_error "Installation failed: ${ICON_FILE} was not created."
+        exit 1
+    fi
+
+    log_info "Installed binary: ${INSTALLED_BIN}"
+    log_info "Desktop entry:    ${DESKTOP_FILE}"
+    log_info "Application icon: ${ICON_FILE}"
+}
+
+cmd_build() {
+    run_build
+}
+
+cmd_install() {
+    run_build
+    install_from_release_bin
+}
+
+cmd_update() {
+    log_info "Rebuilding currently checked-out submodule revision (without fetching upstream)..."
+    run_build
+    install_from_release_bin
+    log_info "Update complete. User configuration and data were preserved."
+}
+
+cmd_uninstall() {
+    log_info "Uninstalling Maia desktop integration..."
+
+    if [[ -x "${INSTALLED_BIN}" ]]; then
+        "${INSTALLED_BIN}" --uninstall
+    elif [[ -x "${RELEASE_BIN}" ]]; then
+        "${RELEASE_BIN}" --uninstall
+    else
+        rm -f -- "${DESKTOP_FILE}" "${ICON_FILE}" "${OLD_ICON_FILE}" "${INSTALLED_BIN}"
+    fi
+
+    refresh_desktop_caches
+    log_info "Uninstall complete. User configuration, data, submodule, and build/ were preserved."
+}
+
+main() {
+    local cmd="${1:-help}"
+    case "${cmd}" in
+        build)
+            if [[ $# -gt 1 ]]; then
+                log_error "Unexpected argument(s) for 'build': ${*:2}"
+                exit 2
+            fi
+            cmd_build
+            ;;
+        install)
+            if [[ $# -gt 1 ]]; then
+                log_error "Unexpected argument(s) for 'install': ${*:2}"
+                exit 2
+            fi
+            cmd_install
+            ;;
+        update)
+            if [[ $# -gt 1 ]]; then
+                log_error "Unexpected argument(s) for 'update': ${*:2}"
+                exit 2
+            fi
+            cmd_update
+            ;;
+        uninstall)
+            if [[ $# -gt 1 ]]; then
+                log_error "Unexpected argument(s) for 'uninstall': ${*:2}"
+                exit 2
+            fi
+            cmd_uninstall
+            ;;
+        help|-h|--help)
+            print_help
+            ;;
+        *)
+            log_error "Unknown command: ${cmd}"
+            print_help >&2
+            exit 2
+            ;;
+    esac
+}
+
+main "$@"

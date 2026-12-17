@@ -5,3 +5,4 @@ temp_*
 pkg/
 src/
 *.pkg.tar*
+/build/
