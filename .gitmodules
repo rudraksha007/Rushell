@@ -7,3 +7,6 @@
 [submodule "modules/tasks"]
 	path = modules/tasks
 	url = https://github.com/rudraksha007/Rushell-tasks.git
+[submodule "modules/files"]
+	path = modules/files
+	url = https://github.com/rudraksha007/Rushell-files.git
