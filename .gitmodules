@@ -10,3 +10,7 @@
 [submodule "modules/files"]
 	path = modules/files
 	url = https://github.com/rudraksha007/Rushell-files.git
+[submodule "modules/quickshare"]
+	path = modules/quickshare
+	url = https://github.com/rudraksha007/Rushell-quickshare.git
+	branch = main
