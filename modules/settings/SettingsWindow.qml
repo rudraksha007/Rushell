@@ -22,9 +22,9 @@ FloatingWindow {
     color: Theme.surface
 
     function openWindow() {
-        if (!win.visible) {
-            win.visible = true;
-        }
+        // Force a remap if the compositor closed the toplevel while `visible` remained true.
+        win.visible = false;
+        win.visible = true;
         // qmllint disable missing-property
         let activateFn = win["requestActivate"];
         if (typeof activateFn === "function") {
@@ -264,6 +264,7 @@ FloatingWindow {
                                 if (pid === "general") return "General";
                                 if (pid === "appearance") return "Appearance";
                                 if (pid === "wallpaper") return "Wallpaper";
+                                if (pid === "services") return "Services";
                                 if (pid === "about") return "About";
                                 let comp = ComponentRegistry.getComponent(pid);
                                 return comp ? comp.name : pid;
@@ -321,6 +322,11 @@ FloatingWindow {
                                 wallpaperPicker: win.wallpaperPicker
                             }
 
+                            ServicesPage {
+                                Layout.fillWidth: true
+                                visible: win.settingsController && win.settingsController.activePage === "services"
+                            }
+
                             AboutPage {
                                 Layout.fillWidth: true
                                 visible: win.settingsController && win.settingsController.activePage === "about"
@@ -330,7 +336,7 @@ FloatingWindow {
                             Loader {
                                 id: componentPageLoader
                                 readonly property string activeId: win.settingsController ? win.settingsController.activePage : ""
-                                readonly property string pageUrl: (activeId !== "" && activeId !== "general" && activeId !== "appearance" && activeId !== "wallpaper" && activeId !== "about")
+                                readonly property string pageUrl: (activeId !== "" && activeId !== "general" && activeId !== "appearance" && activeId !== "wallpaper" && activeId !== "services" && activeId !== "about")
                                     ? ComponentRegistry.getEntryUrl(activeId, "settings_page")
                                     : ""
                                 Layout.fillWidth: true

@@ -58,21 +58,39 @@ User state, credentials, and databases remain isolated in standard XDG user dire
 
 ## Building & Installing
 
-### From AUR (Recommended for End Users)
+### From the Rushell Pacman Repository (Recommended for End Users)
+
+See [docs/ARCH_REPO.md](ARCH_REPO.md) for key import and `/etc/pacman.conf` configuration. Once configured:
+
+```bash
+sudo pacman -S rushell
+sudo pacman -S rushell-files rushell-miner rushell-watcher rushell-tasks
+```
+
+### From AUR
 
 ```bash
 yay -S rushell
 ```
 
-### From Local Repository (`makepkg`)
+### From Local Repository (`makepkg` / `scripts/rushell-repo.sh`)
 
-From the repository root:
+Build all five packages locally:
+
+```bash
+./scripts/rushell-repo.sh build all
+./scripts/rushell-repo.sh update-db --repo-dir build/arch-repo/x86_64
+```
+
+Or build just the core shell from the repository root:
 
 ```bash
 makepkg -si
 ```
 
 The root `PKGBUILD` builds reproducibly from the local tree (`source=()`) and does not perform network cloning during build or installation.
+
+Note that `rushell` excludes `modules/files/`, `modules/quickshare/daemon/`, `modules/miner/`, `modules/screentime/`, and `modules/tasks/` so each module ships cleanly in its own package without file conflicts. `/etc/xdg/autostart/rushell-supervisor.desktop` is tracked in `backup=()` so local edits survive upgrades.
 
 ## Automated AUR Publishing (GitHub Actions)
 

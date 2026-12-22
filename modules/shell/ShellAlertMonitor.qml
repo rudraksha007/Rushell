@@ -202,7 +202,7 @@ Item {
         }
     }
 
-    // Brightness OSD listener (sysfs + inotifywait)
+    // Brightness OSD listener (sysfs + udevadm)
     property real maxBrightness: 255
     Process {
         id: readMaxBrightProc
@@ -233,10 +233,12 @@ Item {
 
     Process {
         id: brightWatcher
-        command: ["sh", "-c", "inotifywait -m -e modify /sys/class/backlight/*/brightness 2>/dev/null"]
+        command: ["stdbuf", "-oL", "udevadm", "monitor", "--udev", "--subsystem-match=backlight"]
         stdout: SplitParser {
             onRead: (data) => {
-                if (!readBrightProc.running) readBrightProc.running = true;
+                if (data.indexOf("change") !== -1 && !readBrightProc.running) {
+                    readBrightProc.running = true;
+                }
             }
         }
     }

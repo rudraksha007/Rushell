@@ -8,16 +8,19 @@ RUSHELL_ROOT="${RUSHELL_ROOT:-/usr/share/rushell}"
 SHARE_DIR="${RUSHELL_SHARE_DIR:-${RUSHELL_ROOT}/main}"
 SHELL_QML="${SHARE_DIR}/shell.qml"
 SCREENTIME_DAEMON="${RUSHELL_WATCHER_DIR:-${RUSHELL_ROOT}/watcher}/screentime_daemon.py"
+SUPERVISOR_BIN="${SHARE_DIR}/scripts/rushell-supervisor"
 HYPR_SETUP="${SHARE_DIR}/scripts/rushell-hypr-setup.sh"
 
 # Allow running directly from a local source checkout if /usr/share/rushell/main is absent
 if [[ ! -f "$SHELL_QML" ]]; then
-    SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+    SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")"
+    SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" &>/dev/null && pwd)"
     REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." &>/dev/null && pwd)"
     if [[ -f "$REPO_ROOT/shell.qml" ]]; then
         SHARE_DIR="$REPO_ROOT"
         SHELL_QML="$SHARE_DIR/shell.qml"
         SCREENTIME_DAEMON="$SHARE_DIR/modules/screentime/screentime_daemon.py"
+        SUPERVISOR_BIN="$SHARE_DIR/scripts/rushell-supervisor"
         HYPR_SETUP="$SHARE_DIR/scripts/rushell-hypr-setup.sh"
     fi
 fi
@@ -33,11 +36,13 @@ Commands:
   ipc <args...>         Forward IPC commands to the running Rushell instance
   setup-hypr [args...]  Opt-in Hyprland configuration setup (fresh / integrate / manual)
   screentime [args...]  Run or query the Screen Time daemon directly
+  supervisor [args...]  Manage or query the Rushell Session Supervisor
   -V, --version         Show Rushell and Quickshell versions
   -h, --help            Show this help message
 
 Launch Options:
-  --no-screentime       Do not auto-start screentime_daemon.py on launch
+  --no-screentime       Do not auto-start background services on launch
+  --no-supervisor       Do not auto-start the Rushell Session Supervisor
 EOF
 }
 
@@ -52,9 +57,12 @@ ensure_user_dirs() {
         "${HOME}/Videos/Recordings"
 }
 
-ensure_screentime_daemon() {
-    if [[ -f "$SCREENTIME_DAEMON" ]] && command -v python3 >/dev/null 2>&1; then
-        # screentime_daemon.py uses an flock lockfile and exits 0 immediately if already running
+ensure_supervisor() {
+    if [[ -f "$SUPERVISOR_BIN" ]] && command -v python3 >/dev/null 2>&1; then
+        # rushell-supervisor uses an flock lockfile and exits 0 immediately if already running
+        nohup python3 "$SUPERVISOR_BIN" run >/dev/null 2>&1 &
+        disown 2>/dev/null || true
+    elif [[ -f "$SCREENTIME_DAEMON" ]] && command -v python3 >/dev/null 2>&1; then
         nohup python3 "$SCREENTIME_DAEMON" >/dev/null 2>&1 &
         disown 2>/dev/null || true
     fi
@@ -95,6 +103,14 @@ case "$cmd" in
         fi
         exec python3 "$SCREENTIME_DAEMON" "$@"
         ;;
+    supervisor)
+        shift
+        if [[ ! -f "$SUPERVISOR_BIN" ]]; then
+            echo "Error: rushell-supervisor not found at $SUPERVISOR_BIN" >&2
+            exit 1
+        fi
+        exec python3 "$SUPERVISOR_BIN" "$@"
+        ;;
 esac
 
 if [[ ! -f "$SHELL_QML" ]]; then
@@ -112,7 +128,7 @@ while [[ $# -gt 0 ]]; do
             daemon_mode=true
             shift
             ;;
-        --no-screentime)
+        --no-screentime|--no-supervisor)
             start_screentime=false
             shift
             ;;
@@ -130,7 +146,7 @@ ensure_user_dirs
 quickshell kill -p "$SHELL_QML" 2>/dev/null || true
 
 if [[ "$start_screentime" == true ]]; then
-    ensure_screentime_daemon
+    ensure_supervisor
 fi
 
 if [[ "$daemon_mode" == true ]]; then

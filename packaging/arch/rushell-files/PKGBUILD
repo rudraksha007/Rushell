@@ -1,0 +1,125 @@
+# Maintainer: rudraksha007
+pkgname=rushell-files
+pkgver=0.7.0
+pkgrel=1
+pkgdesc="Maia file manager, Quick Share daemon, and Google Drive integration for Rushell"
+arch=('x86_64')
+url="https://github.com/rudraksha007/Rushell-files"
+license=('GPL-3.0-or-later')
+depends=(
+    'rushell'
+    'glibc'
+    'gcc-libs'
+    'dbus'
+    'systemd-libs'
+    'libglvnd'
+    'wayland'
+    'libx11'
+    'libxcb'
+    'libxkbcommon'
+    'python'
+    'python-requests'
+)
+makedepends=(
+    'rust'
+    'cargo'
+    'git'
+    'pkgconf'
+)
+optdepends=(
+    'rushell-tasks: Google Drive integration (shares Google OAuth backend)'
+    'bluez: Bluetooth discovery for Quick Share'
+    'gvfs-mtp: phone and camera access (MTP)'
+    'libarchive: archive preview and extraction (bsdtar)'
+    '7zip: 7z archive support'
+    'ffmpeg: video, audio, and media tag previews'
+    'poppler: PDF previews'
+    'imagemagick: image editing and conversion'
+    'git: git status and history views'
+    'udisks2: mounting external drives'
+    'polkit: administrator retries (pkexec)'
+    'sqlite: SQLite database preview support'
+    'hicolor-icon-theme: application icon theme'
+    'desktop-file-utils: desktop entry database updates'
+)
+install=rushell-files.install
+options=('!debug')
+source=()
+
+_repo_root() {
+    if [[ -n "${RUSHELL_REPO_ROOT:-}" ]]; then
+        printf '%s\n' "$RUSHELL_REPO_ROOT"
+    else
+        readlink -f "$startdir/../../.."
+    fi
+}
+
+build() {
+    local root
+    root="$(_repo_root)"
+    local files_dir="$root/modules/files"
+    local qs_dir="$root/modules/quickshare/daemon"
+
+    if [[ ! -f "$files_dir/Cargo.toml" ]]; then
+        echo "Error: modules/files/Cargo.toml not found at $files_dir" >&2
+        return 1
+    fi
+
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$srcdir/target}"
+    mkdir -p "$CARGO_TARGET_DIR"
+
+    # Build Maia (Rushell Files)
+    cargo build --release --locked --manifest-path "$files_dir/Cargo.toml"
+
+    # Build Quick Share daemon (rushell-quickshare)
+    if [[ -f "$qs_dir/Cargo.toml" ]]; then
+        cargo build --release --locked --manifest-path "$qs_dir/Cargo.toml"
+    else
+        echo "Warning: modules/quickshare/daemon/Cargo.toml not found at $qs_dir" >&2
+    fi
+}
+
+package() {
+    local root
+    root="$(_repo_root)"
+    local files_dir="$root/modules/files"
+    local qs_dir="$root/modules/quickshare/daemon"
+    local target_dir="${CARGO_TARGET_DIR:-$srcdir/target}"
+    local comp_dir="$pkgdir/usr/share/rushell/files"
+    local doc_dir="$pkgdir/usr/share/doc/rushell-files"
+    local lic_dir="$pkgdir/usr/share/licenses/rushell-files"
+
+    install -dm755 "$pkgdir/usr/bin" "$comp_dir" "$doc_dir" "$lic_dir"
+
+    # Binaries
+    install -Dm755 "$target_dir/release/maia" "$pkgdir/usr/bin/maia"
+    if [[ -x "$target_dir/release/rushell-quickshare" ]]; then
+        install -Dm755 "$target_dir/release/rushell-quickshare" "$pkgdir/usr/bin/rushell-quickshare"
+    fi
+
+    # Rushell component manifest, settings page, and Google Drive backend
+    install -Dm644 "$files_dir/manifest.json" "$comp_dir/manifest.json"
+    install -Dm644 "$files_dir/FilesSettingsPage.qml" "$comp_dir/FilesSettingsPage.qml"
+    install -Dm755 "$files_dir/google_drive.py" "$comp_dir/google_drive.py"
+
+    # Desktop entry, AppStream metadata, and icon
+    install -Dm644 "$files_dir/packaging/io.github.yappologistic.Maia.desktop" \
+        "$pkgdir/usr/share/applications/io.github.yappologistic.Maia.desktop"
+    install -Dm644 "$files_dir/packaging/io.github.yappologistic.Maia.metainfo.xml" \
+        "$pkgdir/usr/share/metainfo/io.github.yappologistic.Maia.metainfo.xml"
+    install -Dm644 "$files_dir/assets/maia.png" \
+        "$pkgdir/usr/share/icons/hicolor/256x256/apps/io.github.yappologistic.Maia.png"
+
+    # Licenses and documentation
+    install -Dm644 "$files_dir/LICENSE" "$lic_dir/LICENSE"
+    for notice in OFL.txt SMITHAY-CLIPBOARD-LICENSE.txt SOLAR-LICENSE.txt THIRD-PARTY-NOTICES.txt; do
+        if [[ -f "$files_dir/assets/$notice" ]]; then
+            install -Dm644 "$files_dir/assets/$notice" "$lic_dir/$notice"
+        fi
+    done
+
+    install -Dm644 "$files_dir/README.md" "$doc_dir/README.md"
+    if [[ -f "$root/modules/quickshare/README.md" ]]; then
+        install -Dm644 "$root/modules/quickshare/README.md" "$doc_dir/QUICKSHARE_README.md"
+    fi
+}

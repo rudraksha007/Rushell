@@ -1,0 +1,32 @@
+post_install() {
+    cat <<'EOF'
+==> rushell-files has been installed:
+==>   - Maia file manager: /usr/bin/maia
+==>   - Quick Share daemon: /usr/bin/rushell-quickshare
+==>   - Rushell module files: /usr/share/rushell/files/
+==>
+==> Restart Rushell to load the Files settings page and Quick Share daemon:
+==>   rushell --daemon
+==>
+==> User config & data remain preserved in:
+==>   ~/.config/rushell/files/
+==>   ~/.local/share/rushell/files/
+==>   ~/.local/state/rushell/files/
+EOF
+}
+
+post_upgrade() {
+    cat <<'EOF'
+==> rushell-files has been upgraded.
+==> Restart Rushell and the supervisor to use the updated binaries:
+==>   rushell --daemon
+EOF
+}
+
+post_remove() {
+    cat <<'EOF'
+==> rushell-files system files have been removed.
+==> User config, bookmarks, and data in ~/.config/rushell/files/,
+==> ~/.local/share/rushell/files/, and ~/.local/state/rushell/files/ were preserved.
+EOF
+}

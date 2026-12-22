@@ -54,6 +54,31 @@ QtObject {
         return comp.capabilities.indexOf(cap) !== -1;
     }
 
+    function getExternalScopes(id) {
+        let comp = getComponent(id);
+        if (!comp || !comp.external_scopes) return [];
+        return comp.external_scopes;
+    }
+
+    function aggregateExternalScopes(enabledMap) {
+        let seen = {};
+        let out = [];
+        let ids = componentIds || [];
+        for (let i = 0; i < ids.length; i++) {
+            let cid = ids[i];
+            if (enabledMap && enabledMap[cid] === false) continue;
+            let scopes = getExternalScopes(cid);
+            for (let j = 0; j < scopes.length; j++) {
+                let s = String(scopes[j] || "").trim();
+                if (s && !seen[s]) {
+                    seen[s] = true;
+                    out.push(s);
+                }
+            }
+        }
+        return out;
+    }
+
     function setStatus(id, status, errorMsg) {
         if (!id || !components || !components[id]) return;
         let nextStatuses = Object.assign({}, statuses);
@@ -144,6 +169,14 @@ if os.path.isdir(comp_root):
         if not isinstance(caps, list):
             caps = []
 
+        raw_scopes = data.get("external-scopes", [])
+        ext_scopes = []
+        if isinstance(raw_scopes, list):
+            for s in raw_scopes:
+                val = str(s).strip()
+                if val and val not in ext_scopes:
+                    ext_scopes.append(val)
+
         components[cid] = {
             "id": cid,
             "name": str(data["name"]),
@@ -157,6 +190,7 @@ if os.path.isdir(comp_root):
             "daemon": str(data.get("daemon") or ""),
             "settings_page": str(data.get("settings_page") or ""),
             "capabilities": [str(c) for c in caps],
+            "external_scopes": ext_scopes,
             "status": "discovered",
             "error": "",
         }

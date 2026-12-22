@@ -561,22 +561,47 @@ sudo pacman -S --needed \
 
 ## Installation & Setup
 
-### Arch Linux Packages (`PKGBUILD`)
+### Arch Linux Packages & Dedicated Pacman Repository
 
-Rushell installs into a unified component root under `/usr/share/rushell/`:
-- `rushell` → `/usr/share/rushell/main/` (plus `/usr/bin/rushell`, `/usr/bin/rushell-hypr-setup`, `/usr/share/applications/rushell-settings.desktop`)
-- `rushell-miner` → `/usr/share/rushell/miner/`
-- `rushell-watcher` → `/usr/share/rushell/watcher/`
-- `rushell-tasks` → `/usr/share/rushell/tasks/`
+Rushell and its modules are distributed as separate Arch Linux packages from a unified component root under `/usr/share/rushell/`:
+- `rushell` → Core shell (`/usr/share/rushell/main/`, `/usr/bin/rushell`, `/usr/bin/rushell-supervisor`, `/usr/bin/rushell-hypr-setup`, `/usr/share/applications/rushell-settings.desktop`, `/etc/xdg/autostart/rushell-supervisor.desktop`)
+- `rushell-files` → Maia file manager, Quick Share daemon, and Google Drive backend (`/usr/bin/maia`, `/usr/bin/rushell-quickshare`, `/usr/share/rushell/files/`)
+- `rushell-miner` → Bitcoin lottery slot machine widget and daemon (`/usr/share/rushell/miner/`)
+- `rushell-watcher` → Screen time tracker daemon and analytics dashboard (`/usr/share/rushell/watcher/`)
+- `rushell-tasks` → Google Tasks and Calendar integration (`/usr/share/rushell/tasks/`)
 
-User configuration and persistent state remain isolated in `~/.config/rushell/{general,miner,watcher,tasks}/` and `~/.local/share/rushell/`.
+User configuration and persistent state remain isolated in `~/.config/rushell/{general,files,miner,watcher,tasks}/` and `~/.local/share/rushell/`.
+
+#### Install via the Rushell Pacman Repository (Recommended)
+
+Hosted from the dedicated `gh-pages` branch of `rudraksha007/Rushell` at `https://rudraksha007.github.io/Rushell/` (separate from `master` and from the `rudraksha007.github.io` portfolio repository):
 
 ```bash
-makepkg -si
-rushell setup-hypr   # Opt-in Hyprland setup: fresh, integrate existing, or manual
+# 1. Import and sign the repository key (fingerprint shown on the GitHub Pages index)
+curl -fsSL https://rudraksha007.github.io/Rushell/repo/rushell.gpg | sudo pacman-key --add -
+sudo pacman-key --lsign-key <GPG_KEY_FINGERPRINT>
+
+# 2. Add to /etc/pacman.conf
+# [rushell]
+# SigLevel = Required DatabaseOptional
+# Server = https://rudraksha007.github.io/Rushell/repo/$arch
+
+# 3. Install core shell and optional modules
+sudo pacman -Sy rushell
+sudo pacman -S rushell-files rushell-miner rushell-watcher rushell-tasks
+
+# 4. Opt-in Hyprland setup (fresh, integrate existing, or manual)
+rushell setup-hypr
 ```
 
-See [docs/PACKAGING.md](docs/PACKAGING.md) for full details on dependencies, file layout, Hyprland integration modes, and uninstallation.
+#### Build Locally
+
+```bash
+./scripts/rushell-repo.sh build all          # Build all 5 .pkg.tar.zst packages
+./scripts/rushell-repo.sh verify build/arch-repo/x86_64/*.pkg.tar.zst
+```
+
+See [docs/ARCH_REPO.md](docs/ARCH_REPO.md) for dedicated pacman repo setup, GPG signing, GitHub secrets, and automated publishing, and [docs/PACKAGING.md](docs/PACKAGING.md) for full packaging details.
 
 ### Manual / Development Setup
 

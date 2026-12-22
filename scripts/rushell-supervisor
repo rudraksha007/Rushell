@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""
+Rushell Session Supervisor.
+
+Manages Rushell's background daemons (screentime, quickshare) as independent
+child processes with single-instance flock, health monitoring, backoff restarts,
+clean shutdown on logout, and Unix socket status/control IPC.
+"""
+
+import argparse
+import fcntl
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parent
+
+XDG_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")))
+XDG_RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/tmp/rushell-runtime-{os.getuid()}"))
+XDG_RUNTIME.mkdir(parents=True, exist_ok=True)
+
+CONFIG_PATH = XDG_CONFIG / "rushell" / "services.json"
+LOCK_PATH = XDG_RUNTIME / "rushell-supervisor.lock"
+SOCK_PATH = XDG_RUNTIME / "rushell-supervisor.sock"
+
+
+def resolve_screentime_cmd() -> Optional[List[str]]:
+    candidates = [
+        REPO_ROOT / "modules" / "screentime" / "screentime_daemon.py",
+        Path("/usr/share/rushell/watcher/screentime_daemon.py"),
+    ]
+    for p in candidates:
+        if p.is_file():
+            return [sys.executable, str(p)]
+    return None
+
+
+def resolve_quickshare_cmd() -> Optional[List[str]]:
+    candidates = [
+        REPO_ROOT / "build" / "release" / "rushell-quickshare",
+        REPO_ROOT / "modules" / "quickshare" / "daemon" / "target" / "release" / "rushell-quickshare",
+        Path.home() / ".local" / "bin" / "rushell-quickshare",
+        Path("/usr/bin/rushell-quickshare"),
+    ]
+    for p in candidates:
+        if p.is_file() and os.access(p, os.X_OK):
+            return [str(p)]
+    which = shutil.which("rushell-quickshare")
+    if which:
+        return [which]
+    return None
+
+
+SERVICE_DEFS = {
+    "screentime": {
+        "name": "ScreenTime Tracker",
+        "description": "Tracks active Hyprland window usage into SQLite.",
+        "default_enabled": True,
+        "resolver": resolve_screentime_cmd,
+        "sock": XDG_RUNTIME / "rushell-screentime.sock",
+    },
+    "quickshare": {
+        "name": "Quick Share",
+        "description": "Receives and sends files via Nearby/Quick Share (rqs_lib).",
+        "default_enabled": True,
+        "resolver": resolve_quickshare_cmd,
+        "sock": XDG_RUNTIME / "rushell-quickshare.sock",
+    },
+}
+
+
+class ManagedService:
+    def __init__(self, svc_id: str, meta: Dict[str, Any], enabled: bool):
+        self.id = svc_id
+        self.name = meta["name"]
+        self.description = meta["description"]
+        self.resolver = meta["resolver"]
+        self.sock: Path = meta["sock"]
+        self.enabled = enabled
+        self.proc: Optional[subprocess.Popen] = None
+        self.status = "Stopped"
+        self.error = ""
+        self.restarts = 0
+        self.recent_failures: List[float] = []
+        self.next_restart_at = 0.0
+        self.available = self.resolver() is not None
+
+    def sock_alive(self) -> bool:
+        if not self.sock.exists():
+            return False
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(0.5)
+                s.connect(str(self.sock))
+                return True
+        except OSError:
+            return False
+
+    def to_dict(self) -> Dict[str, Any]:
+        cmd = self.resolver()
+        self.available = cmd is not None
+        if not self.available and self.proc is None:
+            status = "Unavailable"
+        else:
+            status = self.status
+        return {
+            "id": self.id,
+            "name": self.name,
+            "description": self.description,
+            "status": status,
+            "enabled": self.enabled,
+            "available": self.available,
+            "pid": self.proc.pid if self.proc and self.proc.poll() is None else None,
+            "restarts": self.restarts,
+            "error": self.error,
+        }
+
+
+class Supervisor:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.running = True
+        self.services: Dict[str, ManagedService] = {}
+        self.cfg = self._load_config()
+        for sid, meta in SERVICE_DEFS.items():
+            enabled = bool(self.cfg.get("services", {}).get(sid, {}).get("enabled", meta["default_enabled"]))
+            self.services[sid] = ManagedService(sid, meta, enabled)
+
+    def _load_config(self) -> Dict[str, Any]:
+        if CONFIG_PATH.is_file():
+            try:
+                data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except Exception:
+                pass
+        return {"services": {sid: {"enabled": meta["default_enabled"]} for sid, meta in SERVICE_DEFS.items()}}
+
+    def _save_config(self) -> None:
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"services": {sid: {"enabled": svc.enabled} for sid, svc in self.services.items()}}
+        tmp = CONFIG_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        os.replace(tmp, CONFIG_PATH)
+
+    def start_service(self, sid: str) -> None:
+        svc = self.services.get(sid)
+        if not svc:
+            return
+        if svc.proc and svc.proc.poll() is None:
+            svc.status = "Running"
+            return
+        cmd = svc.resolver()
+        svc.available = cmd is not None
+        if not cmd:
+            svc.status = "Unavailable"
+            svc.error = "Executable not found"
+            return
+        svc.status = "Starting"
+        svc.error = ""
+        try:
+            svc.proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+            )
+            svc.status = "Running"
+        except Exception as e:
+            svc.proc = None
+            svc.status = "Failed"
+            svc.error = str(e)
+
+    def stop_service(self, sid: str) -> None:
+        svc = self.services.get(sid)
+        if not svc:
+            return
+        svc.next_restart_at = 0.0
+        if svc.proc and svc.proc.poll() is None:
+            try:
+                svc.proc.terminate()
+                svc.proc.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                svc.proc.kill()
+                svc.proc.wait(timeout=2)
+            except Exception:
+                pass
+        svc.proc = None
+        svc.status = "Stopped" if svc.available else "Unavailable"
+
+    def tick(self) -> None:
+        now = time.monotonic()
+        with self.lock:
+            for sid, svc in self.services.items():
+                if not svc.enabled:
+                    if svc.proc and svc.proc.poll() is None:
+                        self.stop_service(sid)
+                    continue
+                if svc.proc is not None:
+                    rc = svc.proc.poll()
+                    if rc is not None:
+                        err_msg = ""
+                        if svc.proc.stderr:
+                            try:
+                                err_bytes = svc.proc.stderr.read() or b""
+                                lines = err_bytes.decode("utf-8", errors="replace").strip().splitlines()
+                                if lines:
+                                    err_msg = lines[-1][:200]
+                            except Exception:
+                                pass
+                        svc.proc = None
+                        if rc == 0:
+                            if svc.sock_alive():
+                                svc.status = "Running"
+                                svc.next_restart_at = now + 10.0
+                            else:
+                                svc.status = "Stopped"
+                                svc.next_restart_at = now + 5.0
+                        else:
+                            svc.recent_failures = [t for t in svc.recent_failures if now - t < 60.0]
+                            svc.recent_failures.append(now)
+                            svc.error = err_msg or f"Exited with code {rc}"
+                            if len(svc.recent_failures) > 5:
+                                svc.status = "Failed"
+                                svc.next_restart_at = 0.0
+                            else:
+                                svc.status = "Failed"
+                                backoff = min(30.0, 2.0 ** (len(svc.recent_failures) - 1))
+                                svc.next_restart_at = now + backoff
+                elif svc.status != "Failed" or svc.next_restart_at > 0:
+                    if svc.next_restart_at == 0.0 or now >= svc.next_restart_at:
+                        if svc.sock_alive():
+                            svc.status = "Running"
+                            svc.next_restart_at = now + 10.0
+                            continue
+                        if svc.next_restart_at > 0:
+                            svc.restarts += 1
+                        svc.next_restart_at = 0.0
+                        self.start_service(sid)
+
+    def handle_ipc(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        cmd = req.get("cmd", "status")
+        sid = req.get("id", "")
+        with self.lock:
+            if cmd == "status":
+                return {
+                    "ok": True,
+                    "pid": os.getpid(),
+                    "services": [svc.to_dict() for svc in self.services.values()],
+                }
+            if cmd == "shutdown":
+                self.running = False
+                return {"ok": True}
+            if sid not in self.services:
+                return {"ok": False, "error": f"Unknown service: {sid}"}
+            svc = self.services[sid]
+            if cmd == "enable":
+                svc.enabled = True
+                svc.recent_failures.clear()
+                svc.next_restart_at = 0.0
+                self._save_config()
+                self.start_service(sid)
+            elif cmd == "disable":
+                svc.enabled = False
+                self._save_config()
+                self.stop_service(sid)
+            elif cmd == "start":
+                svc.recent_failures.clear()
+                svc.next_restart_at = 0.0
+                self.start_service(sid)
+            elif cmd == "stop":
+                self.stop_service(sid)
+            elif cmd == "restart":
+                svc.recent_failures.clear()
+                svc.next_restart_at = 0.0
+                self.stop_service(sid)
+                self.start_service(sid)
+            else:
+                return {"ok": False, "error": f"Unknown command: {cmd}"}
+            return {"ok": True, "service": svc.to_dict()}
+
+    def shutdown(self) -> None:
+        with self.lock:
+            self.running = False
+            for sid in list(self.services.keys()):
+                self.stop_service(sid)
+
+
+def ipc_server(sup: Supervisor) -> None:
+    if SOCK_PATH.exists():
+        SOCK_PATH.unlink(missing_ok=True)
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(str(SOCK_PATH))
+    srv.listen(16)
+    srv.settimeout(0.5)
+    try:
+        while sup.running:
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            with conn:
+                try:
+                    data = conn.recv(8192).decode("utf-8", errors="replace").strip()
+                    req = json.loads(data) if data else {"cmd": "status"}
+                    resp = sup.handle_ipc(req)
+                except Exception as e:
+                    resp = {"ok": False, "error": str(e)}
+                try:
+                    conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
+                except OSError:
+                    pass
+    finally:
+        srv.close()
+        SOCK_PATH.unlink(missing_ok=True)
+
+
+def query_supervisor(req: Dict[str, Any]) -> Dict[str, Any]:
+    if not SOCK_PATH.exists():
+        return {"ok": False, "error": "Supervisor is not running"}
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as cli:
+            cli.settimeout(3.0)
+            cli.connect(str(SOCK_PATH))
+            cli.sendall((json.dumps(req) + "\n").encode("utf-8"))
+            buf = b""
+            while True:
+                chunk = cli.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+                if b"\n" in buf:
+                    break
+            return json.loads(buf.decode("utf-8"))
+    except OSError as e:
+        return {"ok": False, "error": f"Supervisor is not running ({e})"}
+
+
+def run_daemon() -> int:
+    lock_file = open(LOCK_PATH, "w")
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("rushell-supervisor is already running", file=sys.stderr)
+        return 0
+
+    sup = Supervisor()
+
+    def on_signal(_signum: int, _frame: Any) -> None:
+        sup.running = False
+
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+
+    # Start enabled services immediately.
+    sup.tick()
+
+    t = threading.Thread(target=ipc_server, args=(sup,), daemon=True)
+    t.start()
+
+    try:
+        while sup.running:
+            time.sleep(1.0)
+            if sup.running:
+                sup.tick()
+    finally:
+        sup.shutdown()
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            lock_file.close()
+        except Exception:
+            pass
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Rushell Session Supervisor")
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("run", help="Run supervisor daemon (default)")
+    sub.add_parser("status", help="Query managed service status")
+    sub.add_parser("shutdown", help="Stop supervisor and all managed services")
+    for act in ("start", "stop", "restart", "enable", "disable"):
+        p = sub.add_parser(act, help=f"{act.capitalize()} a managed service")
+        p.add_argument("service", help="Service ID (e.g. screentime, quickshare)")
+
+    args = parser.parse_args()
+    cmd = args.command or "run"
+    if cmd == "run":
+        return run_daemon()
+    if cmd == "status":
+        print(json.dumps(query_supervisor({"cmd": "status"})))
+        return 0
+    if cmd == "shutdown":
+        print(json.dumps(query_supervisor({"cmd": "shutdown"})))
+        return 0
+    res = query_supervisor({"cmd": cmd, "id": args.service})
+    print(json.dumps(res))
+    return 0 if res.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

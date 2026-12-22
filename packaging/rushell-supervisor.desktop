@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Rushell Session Supervisor
+Comment=Manages Rushell background services (ScreenTime, Quick Share)
+Exec=rushell-supervisor
+Terminal=false
+Categories=System;
+X-GNOME-Autostart-enabled=true

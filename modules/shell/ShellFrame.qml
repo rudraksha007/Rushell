@@ -7,6 +7,7 @@ import Quickshell.Wayland
 import ".."
 import "../bar"
 import "../notifications"
+import "../quickshare"
 
 // Main screen-edge hollow frame with embedded top bar and expandable right edge
 // qmllint disable uncreatable-type
@@ -390,6 +391,7 @@ PanelWindow {
         || (Hyprland.focusedWorkspace && (Hyprland.focusedWorkspace.id < 0 || (Hyprland.focusedWorkspace.name && Hyprland.focusedWorkspace.name.startsWith("special:"))))
 
     Component.onCompleted: {
+        let _ = QuickShareService.connected;
         Hyprland.refreshMonitors();
         Hyprland.refreshWorkspaces();
         Hyprland.refreshToplevels();

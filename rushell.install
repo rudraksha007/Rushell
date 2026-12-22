@@ -10,6 +10,8 @@ post_install() {
 ==>   rushell setup-hypr --manual     # View manual setup instructions
 ==>
 ==> Packaged Hyprland reference configs: /usr/share/rushell/main/hypr/
+==> Optional module packages (via the rushell pacman repository):
+==>   sudo pacman -S rushell-files rushell-miner rushell-watcher rushell-tasks
 ==> User config & data remain separate in ~/.config/rushell/ and ~/.local/share/rushell/.
 ==> Needed user directories (~/.config/rushell, ~/.local/share/rushell,
 ==> ~/.local/state/rushell, ~/.cache/rushell, ~/Pictures/Wallpapers,

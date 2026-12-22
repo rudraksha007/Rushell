@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import Quickshell.Io
 import Quickshell.Widgets
 import ".."
+import "../quickshare"
 
 // Embedded Action Center placed inside ShellFrame's expandable right edge
 Item {
@@ -61,15 +62,6 @@ Item {
         onTriggered: {
             turboStatusProc.running = true;
         }
-    }
-
-    // Take frozen region screenshot via hyprshot into ~/Pictures/Screenshots
-    Process {
-        id: screenshotProc
-        command: [
-            "sh", "-c",
-            "sleep 0.2; mkdir -p \"$HOME/Pictures/Screenshots\" && hyprshot -m region -z -o \"$HOME/Pictures/Screenshots\""
-        ]
     }
 
     Component.onCompleted: {
@@ -492,13 +484,16 @@ Item {
                     }
                 }
 
-                // e. Screenshot (hyprshot -z -> ~/Pictures/Screenshots)
+                // e. Quick Share (toggle discoverability on the background daemon)
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 64
                     radius: Theme.cornerRadius
-                    color: shotMouse.containsMouse ? Theme.bgHover : Theme.bgElevated
-                    border.color: Theme.outlineVariant
+                    readonly property bool qsActive: QuickShareService.connected && QuickShareService.visible
+                    color: qsActive
+                           ? Theme.accent
+                           : (qsMouse.containsMouse ? Theme.bgHover : Theme.bgElevated)
+                    border.color: qsActive ? Theme.accent : Theme.outlineVariant
                     border.width: 1
 
                     Behavior on color { ColorAnimation { duration: 150 } }
@@ -509,32 +504,29 @@ Item {
 
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: "󰄀"
+                            text: "󰒢"
                             font.family: Theme.fontFamily
                             font.pixelSize: 18
-                            color: Theme.textPrimary
+                            color: parent.parent.qsActive ? Theme.bgBase : Theme.textPrimary
                         }
 
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: "Screenshot"
+                            text: "Quick Share"
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Font.Medium
-                            color: Theme.textPrimary
+                            color: parent.parent.qsActive ? Theme.bgBase : Theme.textPrimary
                         }
                     }
 
                     MouseArea {
-                        id: shotMouse
+                        id: qsMouse
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            actionCenter.closeRequested();
-                            if (!screenshotProc.running) {
-                                screenshotProc.running = true;
-                            }
+                            QuickShareService.toggleVisible();
                         }
                     }
                 }

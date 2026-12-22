@@ -49,8 +49,9 @@ WlrLayershell {
         card.x = 0; // slide in
         card.opacity = 1.0;
 
-        // Auto-dismiss after 5 seconds or expireTimeout
-        let timeout = (notif.expireTimeout > 0) ? notif.expireTimeout : 5000;
+        // Auto-dismiss after 5 seconds (or 30s if notification has interactive actions)
+        let hasActions = notif.actions && notif.actions.length > 0;
+        let timeout = (notif.expireTimeout > 0) ? notif.expireTimeout : (hasActions ? 30000 : 5000);
         dismissTimer.interval = timeout;
         dismissTimer.restart();
     }
@@ -204,6 +205,52 @@ WlrLayershell {
                     font.pixelSize: 10
                     color: Theme.textSecondary
                     visible: text.length > 0
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    spacing: 6
+                    visible: popupWindow.currentNotification && popupWindow.currentNotification.actions && popupWindow.currentNotification.actions.length > 0
+
+                    Repeater {
+                        model: popupWindow.currentNotification ? popupWindow.currentNotification.actions : []
+
+                        delegate: Rectangle {
+                            id: actBtn
+                            required property var modelData
+                            implicitWidth: actLabel.implicitWidth + 16
+                            implicitHeight: 24
+                            radius: 6
+                            color: actMouse.containsMouse ? Theme.accent : Theme.bgElevated
+                            border.color: Theme.accent
+                            border.width: 1
+
+                            Text {
+                                id: actLabel
+                                anchors.centerIn: parent
+                                text: actBtn.modelData.text || actBtn.modelData.identifier
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                                color: actMouse.containsMouse ? Theme.bgBase : Theme.textPrimary
+                            }
+
+                            MouseArea {
+                                id: actMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    actBtn.modelData.invoke();
+                                    if (popupWindow.currentNotification) {
+                                        popupWindow.currentNotification.dismiss();
+                                    }
+                                    popupWindow.hide();
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

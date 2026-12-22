@@ -1,0 +1,318 @@
+name: Build & Publish Arch Packages
+
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - 'v*'
+  repository_dispatch:
+    types: [module-release]
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: 'Packages to build (all, or space-separated: rushell rushell-files rushell-miner rushell-watcher rushell-tasks)'
+        required: false
+        default: 'all'
+        type: string
+      publish_repo:
+        description: 'Publish built packages to the GitHub Pages pacman repository (gh-pages)'
+        required: false
+        default: true
+        type: boolean
+      version:
+        description: 'Optional pkgver override (e.g. 0.1.0)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rushell-arch-repo
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan Package Builds
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.set.outputs.packages }}
+      publish: ${{ steps.set.outputs.publish }}
+    steps:
+      - id: set
+        run: |
+          set -euo pipefail
+          ALL='["rushell","rushell-files","rushell-miner","rushell-watcher","rushell-tasks"]'
+
+          if [[ "${{ github.event_name }}" == "repository_dispatch" ]]; then
+            PKG="${{ github.event.client_payload.package }}"
+            case "$PKG" in
+              rushell|rushell-files|rushell-miner|rushell-watcher|rushell-tasks)
+                echo "packages=[\"${PKG}\"]" >> "$GITHUB_OUTPUT"
+                ;;
+              *)
+                echo "packages=${ALL}" >> "$GITHUB_OUTPUT"
+                ;;
+            esac
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            REQ="${{ inputs.packages }}"
+            if [[ -z "$REQ" || "$REQ" == "all" ]]; then
+              echo "packages=${ALL}" >> "$GITHUB_OUTPUT"
+            else
+              JSON=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split()))' "$REQ")
+              echo "packages=${JSON}" >> "$GITHUB_OUTPUT"
+            fi
+            echo "publish=${{ inputs.publish_repo }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "packages=${ALL}" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ matrix.package }}
+    needs: plan
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.packages) }}
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Optionally checkout dispatched module ref
+        if: github.event_name == 'repository_dispatch' && github.event.client_payload.submodule != '' && github.event.client_payload.ref != ''
+        run: |
+          set -euo pipefail
+          SUB="${{ github.event.client_payload.submodule }}"
+          REF="${{ github.event.client_payload.ref }}"
+          git -C "$SUB" fetch --tags origin "$REF"
+          git -C "$SUB" checkout "$REF"
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed git python
+          if [[ "${{ matrix.package }}" == "rushell-files" ]]; then
+            pacman -S --noconfirm --needed rust cargo pkgconf dbus systemd-libs libglvnd wayland libx11 libxcb libxkbcommon
+          fi
+          id -u builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      - name: Determine pkgver
+        id: ver
+        run: |
+          set -euo pipefail
+          PKGVER=""
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.version }}" ]]; then
+            PKGVER="${{ inputs.version }}"
+          elif [[ "${{ github.event_name }}" == "repository_dispatch" && -n "${{ github.event.client_payload.version }}" ]]; then
+            PKGVER="${{ github.event.client_payload.version }}"
+          elif [[ "${{ github.event_name }}" == "release" || "${{ github.ref_type }}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [[ "${{ matrix.package }}" == "rushell" ]]; then
+              PKGVER="${TAG#v}"
+            fi
+          fi
+          if [[ -n "$PKGVER" ]]; then
+            PKGVER="${PKGVER#v}"
+            if [[ ! "$PKGVER" =~ ^[0-9]+(\.[0-9]+)*([._a-zA-Z0-9]+)?$ ]]; then
+              echo "::error::Invalid Arch pkgver: ${PKGVER}" >&2
+              exit 1
+            fi
+          fi
+          echo "pkgver=${PKGVER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build .pkg.tar.zst package
+        run: |
+          set -euo pipefail
+          PKG="${{ matrix.package }}"
+          PKGVER="${{ steps.ver.outputs.pkgver }}"
+          OUT_DIR="$GITHUB_WORKSPACE/dist/x86_64"
+          mkdir -p "$OUT_DIR"
+          chown -R builder:builder "$OUT_DIR"
+
+          if [[ -n "$PKGVER" ]]; then
+            case "$PKG" in
+              rushell)         PKGBUILD="$GITHUB_WORKSPACE/PKGBUILD" ;;
+              rushell-files)   PKGBUILD="$GITHUB_WORKSPACE/packaging/arch/rushell-files/PKGBUILD" ;;
+              rushell-miner)   PKGBUILD="$GITHUB_WORKSPACE/modules/miner/PKGBUILD" ;;
+              rushell-watcher) PKGBUILD="$GITHUB_WORKSPACE/modules/screentime/PKGBUILD" ;;
+              rushell-tasks)   PKGBUILD="$GITHUB_WORKSPACE/modules/tasks/PKGBUILD" ;;
+            esac
+            sed -i -E "s/^pkgver=.*/pkgver=${PKGVER}/" "$PKGBUILD"
+          fi
+
+          su - builder -c "
+            set -euo pipefail
+            cd '$GITHUB_WORKSPACE'
+            bash scripts/rushell-repo.sh build --out '$OUT_DIR' --nodeps '$PKG'
+            bash scripts/rushell-repo.sh verify '$OUT_DIR'/*.pkg.tar.zst
+          "
+
+      - name: Upload built package artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pkg-${{ matrix.package }}
+          path: dist/x86_64/*.pkg.tar.zst
+          if-no-files-found: error
+
+  publish-repo:
+    name: Sign, Generate DB, and Publish Pacman Repository
+    needs: [plan, build]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed git gnupg
+
+      - name: Download built package artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: /tmp/new-pkgs
+          merge-multiple: true
+
+      - name: Checkout existing gh-pages branch (preserve other packages)
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          rm -rf /tmp/gh-pages
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" /tmp/gh-pages
+          else
+            mkdir -p /tmp/gh-pages
+            git -C /tmp/gh-pages init -b gh-pages
+            git -C /tmp/gh-pages remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          fi
+          mkdir -p /tmp/gh-pages/repo/x86_64
+
+      - name: Collect packages, remove superseded versions, sign, and rebuild database
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
+        run: |
+          set +x
+          set -euo pipefail
+          REPO_DIR="/tmp/gh-pages/repo/x86_64"
+
+          # Remove older archives for packages we are replacing (preserve all others)
+          for pkgfile in /tmp/new-pkgs/*.pkg.tar.zst; do
+            base="$(basename "$pkgfile")"
+            if [[ "$base" == *-debug-*.pkg.tar.zst ]]; then
+              continue
+            fi
+            # Extract pkgname by stripping -pkgver-pkgrel-arch.pkg.tar.zst
+            pkgname="$(echo "$base" | sed -E 's/-[^-]+-[0-9]+-(any|x86_64|aarch64)\.pkg\.tar\.zst$//')"
+            rm -f "$REPO_DIR/${pkgname}"-*.pkg.tar.zst "$REPO_DIR/${pkgname}"-*.pkg.tar.zst.sig
+            cp -f "$pkgfile" "$REPO_DIR/$base"
+          done
+
+          SIGN_ARGS=()
+          GNUPGHOME_TMP=""
+          if [[ -n "${GPG_PRIVATE_KEY:-}" ]]; then
+            GNUPGHOME_TMP="$(mktemp -d)"
+            chmod 700 "$GNUPGHOME_TMP"
+            printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --homedir "$GNUPGHOME_TMP" --batch --import
+            KEY_ID="${GPG_KEY_ID:-}"
+            if [[ -z "$KEY_ID" ]]; then
+              KEY_ID="$(gpg --homedir "$GNUPGHOME_TMP" --list-secret-keys --with-colons | awk -F: '/^fpr:/{print $10; exit}')"
+            fi
+            SIGN_ARGS+=(--sign --gpg-home "$GNUPGHOME_TMP" --key "$KEY_ID" --export-key)
+            echo "GPG_KEY_FPR=${KEY_ID}" >> "$GITHUB_ENV"
+          else
+            echo "::warning::GPG_PRIVATE_KEY secret not set; repository database will be unsigned."
+          fi
+
+          bash "$GITHUB_WORKSPACE/scripts/rushell-repo.sh" update-db --repo-dir "$REPO_DIR" "${SIGN_ARGS[@]}"
+
+          if [[ -n "$GNUPGHOME_TMP" ]]; then
+            rm -rf "$GNUPGHOME_TMP"
+          fi
+
+      - name: Generate GitHub Pages landing page
+        run: |
+          set -euo pipefail
+          KEY_FPR="${GPG_KEY_FPR:-<KEY_FINGERPRINT>}"
+          OWNER_REPO="${{ github.repository }}"
+          OWNER="${OWNER_REPO%%/*}"
+          REPO_NAME="${OWNER_REPO##*/}"
+          PAGES_URL="https://${OWNER}.github.io/${REPO_NAME}"
+
+          cat > /tmp/gh-pages/index.html <<HTML
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <title>Rushell Arch Linux Repository</title>
+            <style>
+              body { font-family: system-ui, sans-serif; max-width: 780px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+              pre { background: #1e1e2e; color: #cdd6f4; padding: 1rem; border-radius: 8px; overflow-x: auto; }
+              code { font-family: monospace; }
+            </style>
+          </head>
+          <body>
+            <h1>Rushell Pacman Repository</h1>
+            <p>Signed Arch Linux packages for <strong>Rushell</strong> and its modules.</p>
+            <h2>1. Import the repository key</h2>
+            <pre><code>curl -fsSL ${PAGES_URL}/repo/rushell.gpg | sudo pacman-key --add -
+          sudo pacman-key --lsign-key ${KEY_FPR}</code></pre>
+            <h2>2. Add to /etc/pacman.conf</h2>
+            <pre><code>[rushell]
+          SigLevel = Required DatabaseOptional
+          Server = ${PAGES_URL}/repo/\$arch</code></pre>
+            <h2>3. Install Rushell packages</h2>
+            <pre><code>sudo pacman -Sy rushell
+          sudo pacman -S rushell-files rushell-miner rushell-watcher rushell-tasks</code></pre>
+            <h2>Available packages</h2>
+            <ul>
+          HTML
+          for f in /tmp/gh-pages/repo/x86_64/*.pkg.tar.zst; do
+            echo "    <li><a href=\"repo/x86_64/$(basename "$f")\">$(basename "$f")</a></li>" >> /tmp/gh-pages/index.html
+          done
+          cat >> /tmp/gh-pages/index.html <<'HTML'
+            </ul>
+          </body>
+          </html>
+          HTML
+
+      - name: Commit and push strictly to gh-pages
+        run: |
+          set -euo pipefail
+          cd /tmp/gh-pages
+          CURRENT_BRANCH="$(git symbolic-ref --short HEAD)"
+          if [[ "$CURRENT_BRANCH" != "gh-pages" ]]; then
+            echo "::error::Refusing to publish: expected branch 'gh-pages', got '${CURRENT_BRANCH}'" >&2
+            exit 1
+          fi
+          touch .nojekyll
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to publish."
+            exit 0
+          fi
+          git commit -m "chore(repo): update rushell pacman repository"
+          git push origin refs/heads/gh-pages:refs/heads/gh-pages
+
+      - name: Cleanup temporary files
+        if: always()
+        run: rm -rf /tmp/gh-pages /tmp/new-pkgs

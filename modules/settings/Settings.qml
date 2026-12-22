@@ -20,6 +20,7 @@ Item {
         { id: "general", title: "General", icon: "󰒓" },
         { id: "appearance", title: "Appearance", icon: "󰏘" },
         { id: "wallpaper", title: "Wallpaper", icon: "󰸉" },
+        { id: "services", title: "Services", icon: "󰒋" },
         { id: "about", title: "About", icon: "󰋽" }
     ]
 
