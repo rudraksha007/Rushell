@@ -25,6 +25,7 @@ makedepends=(
     'cargo'
     'git'
     'pkgconf'
+    'protobuf'
 )
 optdepends=(
     'rushell-tasks: Google Drive integration (shares Google OAuth backend)'

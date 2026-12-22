@@ -109,7 +109,8 @@ jobs:
           set -euo pipefail
           pacman -S --noconfirm --needed python
           if [[ "${{ matrix.package }}" == "rushell-files" ]]; then
-            pacman -S --noconfirm --needed rust cargo pkgconf dbus systemd-libs libglvnd wayland libx11 libxcb libxkbcommon
+            pacman -S --noconfirm --needed rust cargo pkgconf protobuf dbus systemd-libs libglvnd wayland libx11 libxcb libxkbcommon
+            protoc --version
           fi
           id -u builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
