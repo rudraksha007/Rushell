@@ -20,6 +20,12 @@ jobs:
       image: archlinux:base-devel
 
     steps:
+      - name: Install Git
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed git
+          git --version
+
       - name: Checkout repository with full history
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -27,7 +33,7 @@ jobs:
 
       - name: Install packaging and SSH tools
         run: |
-          pacman -Syu --noconfirm --needed git openssh curl namcap
+          pacman -S --noconfirm --needed openssh curl namcap
           id -u builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
 
       - name: Extract packaging/aur subtree
