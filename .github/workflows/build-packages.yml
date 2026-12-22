@@ -5,25 +5,25 @@ on:
     types: [published]
   push:
     tags:
-      - "v*"
+      - 'v*'
   repository_dispatch:
     types: [module-release]
   workflow_dispatch:
     inputs:
       packages:
-        description: "Packages to build (all, or space-separated: rushell rushell-files rushell-miner rushell-watcher rushell-tasks)"
+        description: 'Packages to build (all, or space-separated: rushell rushell-files rushell-miner rushell-watcher rushell-tasks)'
         required: false
-        default: "all"
+        default: 'all'
         type: string
       publish_repo:
-        description: "Publish built packages to the GitHub Pages pacman repository (gh-pages)"
+        description: 'Publish built packages to the GitHub Pages pacman repository (gh-pages)'
         required: false
         default: true
         type: boolean
       version:
-        description: "Optional pkgver override (e.g. 0.1.0)"
+        description: 'Optional pkgver override (e.g. 0.1.0)'
         required: false
-        default: ""
+        default: ''
         type: string
 
 permissions:
