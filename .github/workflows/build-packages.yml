@@ -139,6 +139,17 @@ jobs:
           fi
           echo "pkgver=${PKGVER}" >> "$GITHUB_OUTPUT"
 
+      - name: Diagnose rushell-files checkout (temporary)
+        if: matrix.package == 'rushell-files'
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          git submodule status
+          pwd
+          git -C modules/files rev-parse HEAD
+          ls -la modules/files/
+          test -f modules/files/manifest.json && echo FOUND || echo MISSING
+
       - name: Build .pkg.tar.zst package
         run: |
           set -euo pipefail
