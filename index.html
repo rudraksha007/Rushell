@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Rushell Arch Linux Repository</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 780px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    pre { background: #1e1e2e; color: #cdd6f4; padding: 1rem; border-radius: 8px; overflow-x: auto; }
+    code { font-family: monospace; }
+  </style>
+</head>
+<body>
+  <h1>Rushell Pacman Repository</h1>
+  <p>Signed Arch Linux packages for <strong>Rushell</strong> and its modules.</p>
+  <h2>1. Import the repository key</h2>
+  <pre><code>curl -fsSL https://rudraksha007.github.io/Rushell/repo/rushell.gpg | sudo pacman-key --add -
+sudo pacman-key --lsign-key 7B8961A1D6FE2CB890FFFF8AD04290BBB6FC24FE</code></pre>
+  <h2>2. Add to /etc/pacman.conf</h2>
+  <pre><code>[rushell]
+SigLevel = Required DatabaseOptional
+Server = https://rudraksha007.github.io/Rushell/repo/$arch</code></pre>
+  <h2>3. Install Rushell packages</h2>
+  <pre><code>sudo pacman -Sy rushell
+sudo pacman -S rushell-files rushell-miner rushell-watcher rushell-tasks</code></pre>
+  <h2>Available packages</h2>
+  <ul>
+    <li><a href="repo/x86_64/rushell-0.1.0-1-any.pkg.tar.zst">rushell-0.1.0-1-any.pkg.tar.zst</a></li>
+    <li><a href="repo/x86_64/rushell-files-0.7.0-1-x86_64.pkg.tar.zst">rushell-files-0.7.0-1-x86_64.pkg.tar.zst</a></li>
+    <li><a href="repo/x86_64/rushell-miner-0.1.0-1-any.pkg.tar.zst">rushell-miner-0.1.0-1-any.pkg.tar.zst</a></li>
+    <li><a href="repo/x86_64/rushell-tasks-0.1.0-1-any.pkg.tar.zst">rushell-tasks-0.1.0-1-any.pkg.tar.zst</a></li>
+    <li><a href="repo/x86_64/rushell-watcher-0.1.0-1-any.pkg.tar.zst">rushell-watcher-0.1.0-1-any.pkg.tar.zst</a></li>
+  </ul>
+</body>
+</html>
