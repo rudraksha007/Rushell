@@ -6,16 +6,19 @@ This document covers building, installing, configuring, and removing the **Rushe
 
 Building and installing the package places all first-party Rushell files under system-managed directories without cloning the repository into user directories:
 
-| Path                           | Contents                                                                                                                           |
-| :----------------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
-| `/usr/bin/rushell`             | Main launcher (`rushell`, `rushell --daemon`, `rushell ipc ...`, `rushell setup-hypr`, `rushell stop`, `rushell screentime`)       |
-| `/usr/bin/rushell-hypr-setup`  | Symlink to the opt-in Hyprland setup helper                                                                                        |
-| `/usr/share/rushell/shell.qml` | Quickshell root entry point                                                                                                        |
-| `/usr/share/rushell/modules/`  | All QML modules, `qmldir` descriptors, and Python services/daemons (`screentime_daemon.py`, `mining_daemon.py`, `google_tasks.py`) |
-| `/usr/share/rushell/themes/`   | Theme definitions (`dark.json`, `light.json`)                                                                                      |
-| `/usr/share/rushell/hypr/`     | Default Hyprland Lua configuration templates (`hyprland.lua`, `rushell.lua`)                                                       |
-| `/usr/share/rushell/scripts/`  | Supporting helper scripts (`rushell-hypr-setup.sh`)                                                                                |
-| `/usr/share/doc/rushell/`      | Documentation (`README.md`, `PACKAGING.md`)                                                                                        |
+| Path                                | Contents                                                                                                              |
+| :---------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
+| `/usr/bin/rushell`                  | Main launcher (`rushell`, `rushell --daemon`, `rushell ipc ...`, `rushell setup-hypr`, `rushell stop`, `rushell screentime`, `rushell supervisor`) |
+| `/usr/bin/rushell-supervisor`       | Symlink to the session supervisor (`/usr/share/rushell/main/scripts/rushell-supervisor`)                              |
+| `/usr/bin/rushell-hypr-setup`       | Symlink to the opt-in Hyprland setup helper (`/usr/share/rushell/main/scripts/rushell-hypr-setup.sh`)                 |
+| `/usr/share/rushell/main/shell.qml` | Quickshell root entry point                                                                                           |
+| `/usr/share/rushell/main/modules/`  | Core QML modules, `qmldir` descriptors, and `quickshare` QML service (optional submodules ship in separate packages)  |
+| `/usr/share/rushell/main/themes/`   | Theme definitions (`dark.json`, `light.json`)                                                                         |
+| `/usr/share/rushell/main/hypr/`     | Default Hyprland Lua configuration templates (`hyprland.lua`, `rushell.lua`)                                          |
+| `/usr/share/rushell/main/scripts/`  | Supporting helper scripts (`rushell-supervisor`, `rushell-hypr-setup.sh`)                                             |
+| `/usr/share/applications/rushell-settings.desktop` | Desktop entry for Rushell Settings                                                                     |
+| `/etc/xdg/autostart/rushell-supervisor.desktop` | XDG autostart entry for the session supervisor                                                            |
+| `/usr/share/doc/rushell/`           | Documentation (`README.md`, `PACKAGING.md`, `ARCH_REPO.md`, `FILES.md`)                                               |
 
 ## User Configuration & Data Separation
 
@@ -134,7 +137,7 @@ rushell setup-hypr
 
 ### 1. Fresh Hyprland Configuration
 
-Installs starter `~/.config/hypr/hyprland.lua` and `~/.config/hypr/rushell.lua` from `/usr/share/rushell/hypr/` (`hyprland.lua` loads `require("rushell")` first, followed by essential monitor, environment, input, animation, and window/workspace defaults):
+Installs starter `~/.config/hypr/hyprland.lua` and `~/.config/hypr/rushell.lua` from `/usr/share/rushell/main/hypr/` (`hyprland.lua` loads `require("rushell")` first, followed by essential monitor, environment, input, animation, and window/workspace defaults):
 
 ```bash
 rushell setup-hypr --fresh
@@ -187,4 +190,4 @@ sudo pacman -R rushell
 sudo pacman -Rs rushell
 ```
 
-Removing the package deletes only the system files tracked by `pacman` under `/usr/share/rushell/`, `/usr/bin/rushell`, `/usr/bin/rushell-hypr-setup`, and `/usr/share/doc/rushell/`. User configuration and data in `~/.config/rushell/`, `~/.local/share/rushell/`, and `~/.config/hypr/` are preserved.
+Removing the package deletes only the system files tracked by `pacman` under `/usr/share/rushell/main/`, `/usr/bin/rushell`, `/usr/bin/rushell-supervisor`, `/usr/bin/rushell-hypr-setup`, `/usr/share/applications/rushell-settings.desktop`, `/etc/xdg/autostart/rushell-supervisor.desktop`, and `/usr/share/doc/rushell/`. User configuration and data in `~/.config/rushell/`, `~/.local/share/rushell/`, and `~/.config/hypr/` are preserved.
