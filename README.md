@@ -55,7 +55,7 @@ SigLevel = Required DatabaseOptional
 Server = https://rudraksha007.github.io/Rushell/repo/$arch
 EOF
 
-sudo pacman -Sy rushell
+sudo pacman -Syu rushell
 sudo pacman -S rushell-files rushell-miner rushell-watcher rushell-tasks  # optional modules
 rushell setup-hypr
 ```
