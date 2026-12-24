@@ -1,4 +1,4 @@
-# Rushell (Rushell Desktop Shell)
+
 
 <div align="center">
 
